@@ -1,0 +1,53 @@
+# ==========================================================
+# docker-compose.yml — MySQL 8 + web + worker.
+# Pemakaian : cp .env.example .env (isi secret) lalu `docker compose up -d --build`
+# Seed awal : docker compose exec web npx prisma db seed
+# Catatan   : DATABASE_URL di-override agar mengarah ke service "mysql".
+# ==========================================================
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: taskmgmt
+      MYSQL_USER: taskmgmt
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-me-db-password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me-root-password}
+      TZ: UTC
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--log-bin-trust-function-creators=1"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      retries: 10
+
+  web:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: mysql://taskmgmt:${MYSQL_PASSWORD:-change-me-db-password}@mysql:3306/taskmgmt
+      STORAGE_DIR: /app/storage
+    ports:
+      - "3000:3000"
+    volumes:
+      - uploads:/app/storage
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: mysql://taskmgmt:${MYSQL_PASSWORD:-change-me-db-password}@mysql:3306/taskmgmt
+    command: ["npm", "run", "worker"]
+    depends_on:
+      web:
+        condition: service_started
+
+volumes:
+  mysql-data:
+  uploads:

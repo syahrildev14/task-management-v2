@@ -1,26 +1,254 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-sans);
   --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.511 0.262 276.966);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.673 0.182 276.935);
+  --chart-1: oklch(0.585 0.233 277.117);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.645 0.246 16.439);
+  --chart-5: oklch(0.627 0.265 303.9);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.511 0.262 276.966);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.673 0.182 276.935);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.585 0.233 277.117);
+  --chart-1: oklch(0.673 0.182 276.935);
+  --chart-2: oklch(0.765 0.177 163.223);
+  --chart-3: oklch(0.828 0.189 84.429);
+  --chart-4: oklch(0.712 0.194 13.428);
+  --chart-5: oklch(0.714 0.203 305.504);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* ==========================================================================
+   GLASSMORPHISM
+   TUJUAN : permukaan (card, sidebar, header, popover, dialog) semi-transparan + blur di atas
+            latar gradasi lembut. Ditulis SETELAH :root/.dark bawaan shadcn sehingga menimpanya
+            (spesifisitas sama, urutan menang). Warna tema (--primary, dari lib/theme-colors.ts)
+            TIDAK ditimpa di sini — gradasi latar justru membaca --primary agar ikut warna tema.
+   AKSES  : pengguna dengan `prefers-reduced-transparency` mendapat permukaan solid (lihat bawah).
+   ========================================================================== */
+:root {
+  --background: oklch(0.96 0.012 270);
+  /* Alpha 55% card: cukup buram agar teks tetap kontras di atas gradasi, cukup tembus agar efek kaca terlihat. */
+  --card: oklch(1 0 0 / 55%);
+  --popover: oklch(1 0 0 / 84%);
+  --secondary: oklch(0.5 0.02 270 / 8%);
+  --muted: oklch(0.5 0.02 270 / 7%);
+  --accent: oklch(0.5 0.02 270 / 9%);
+  --border: oklch(0.3 0.02 270 / 10%);
+  --input: oklch(0.3 0.02 270 / 16%);
+  --sidebar: oklch(1 0 0 / 48%);
+  --sidebar-accent: oklch(1 0 0 / 70%);
+  --sidebar-border: oklch(1 0 0 / 60%);
+  --glass-blur: 18px;
+  --glass-highlight: oklch(1 0 0 / 65%);
+  --glass-shadow: 0 8px 28px -14px oklch(0.3 0.05 270 / 22%);
+  /* Intensitas warna gradasi latar (persentase campuran warna di color-mix). */
+  --glass-blob: 60%;
+  --glass-blob-mid: 21%;
+}
+.dark {
+  --background: oklch(0.155 0.012 270);
+  --card: oklch(0.26 0.015 270 / 42%);
+  --popover: oklch(0.22 0.012 270 / 82%);
+  --secondary: oklch(1 0 0 / 7%);
+  --muted: oklch(1 0 0 / 6%);
+  --accent: oklch(1 0 0 / 8%);
+  --border: oklch(1 0 0 / 11%);
+  --input: oklch(1 0 0 / 14%);
+  --sidebar: oklch(0.2 0.012 270 / 50%);
+  --sidebar-accent: oklch(1 0 0 / 8%);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --glass-highlight: oklch(1 0 0 / 10%);
+  --glass-shadow: 0 10px 30px -14px oklch(0 0 0 / 55%);
+  --glass-blob: 45%;
+  /* Gradasi kuning di tengah dimatikan di mode gelap: di atas latar gelap tampak cokelat kusam. */
+  --glass-blob-mid: 0%;
+}
+
+/* Latar gradasi: lapisan fixed di belakang seluruh konten (z-index -1, tidak menangkap klik).
+   Dipakai pseudo-element, BUKAN background-attachment: fixed (yang patah/berat di Safari iOS). */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(40rem 40rem at 12% -4%, color-mix(in oklch, var(--primary) var(--glass-blob), transparent), transparent 68%),
+    radial-gradient(34rem 34rem at 98% 8%, color-mix(in oklch, var(--chart-5) calc(var(--glass-blob) * 0.8), transparent), transparent 68%),
+    radial-gradient(38rem 38rem at 40% 62%, color-mix(in oklch, var(--chart-3) var(--glass-blob-mid), transparent), transparent 68%),
+    radial-gradient(46rem 46rem at 88% 104%, color-mix(in oklch, var(--chart-2) calc(var(--glass-blob) * 0.75), transparent), transparent 68%),
+    radial-gradient(36rem 36rem at -4% 100%, color-mix(in oklch, var(--primary) calc(var(--glass-blob) * 0.6), transparent), transparent 68%);
+}
+
+/* Permukaan kaca. Selector data-slot = komponen shadcn di src/components/ui (tanpa mengubah tiap halaman). */
+[data-slot="card"],
+.glass {
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  box-shadow: inset 0 1px 0 0 var(--glass-highlight), var(--glass-shadow);
+}
+[data-slot="dialog-content"],
+[data-slot="sheet-content"],
+[data-slot="popover-content"],
+[data-slot="dropdown-menu-content"],
+[data-slot="dropdown-menu-sub-content"],
+[data-slot="select-content"] {
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+}
+
+/* Animasi login melayang pelan (src/app/(auth)/login/page.tsx). 6 detik = panjang loop animasi Lottie (180 frame @30fps)
+   sehingga gerak naik-turun terasa seirama. Dimatikan untuk pengguna "kurangi gerakan". */
+@keyframes login-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+.login-float { animation: login-float 6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .login-float { animation: none; }
+}
+
+/* AKSESIBILITAS: pengaturan OS "kurangi transparansi" → permukaan solid, tanpa blur. */
+@media (prefers-reduced-transparency: reduce) {
+  :root { --card: oklch(1 0 0); --popover: oklch(1 0 0); --sidebar: oklch(0.985 0 0); }
+  .dark { --card: oklch(0.205 0 0); --popover: oklch(0.205 0 0); --sidebar: oklch(0.205 0 0); }
+  body::before { display: none; }
+  [data-slot="card"], .glass, [data-slot$="-content"] { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  button:not(:disabled), [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html {
+    @apply font-sans;
   }
 }
+/* SweetAlert2 mengikuti tema (light/dark) */
+.swal2-popup { background: var(--popover); color: var(--popover-foreground); -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%); box-shadow: inset 0 1px 0 0 var(--glass-highlight), var(--glass-shadow); }
+/* Tombol rating 1–5 di popup APPROVE (components/tasks/task-actions.tsx) — pengganti <select> native. */
+.rating-group { display: inline-flex; gap: 6px; margin-top: 8px; }
+.rating-group button { min-width: 36px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: var(--secondary); color: var(--foreground); font-size: 13px; font-weight: 500; cursor: pointer; }
+.rating-group button:hover { background: var(--accent); }
+.rating-group button[aria-checked="true"] { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+.swal2-container.swal2-backdrop-show { background: oklch(0.2 0.02 270 / 25%); }
+.dark .swal2-title, .dark .swal2-html-container { color: var(--popover-foreground); }
+.dark .swal2-input, .dark .swal2-textarea { background: var(--background); color: var(--foreground); border-color: var(--border); }
+.swal2-container { z-index: 2000 !important; }
+/* WORKAROUND: Dialog/Sheet Radix (modal) men-set `body { pointer-events: none }`. Container SweetAlert
+   ditempel ke <body> sehingga ikut mewarisi `none` → tombol konfirmasi tidak bisa diklik (bug "Versi jadwal baru").
+   Toast tetap `none` (bawaan swal) agar tidak menghalangi klik di belakangnya. */
+body:not(.swal2-toast-shown) .swal2-container { pointer-events: auto; }
+/* Teks tombol konfirmasi mengikuti warna tema (lib/theme-colors.ts): tema terang (mis. Kuning) memakai teks gelap.
+   Tombol destruktif (#dc2626, lihat lib/swal.ts) tetap teks putih. */
+.swal2-styled.swal2-confirm:not([style*="#dc2626"]) { --swal2-confirm-button-color: var(--primary-foreground); }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
-}
+/* Scrollbar tipis untuk board kanban & panel */
+.thin-scroll::-webkit-scrollbar { height: 8px; width: 8px; }
+.thin-scroll::-webkit-scrollbar-thumb { background: color-mix(in oklch, var(--foreground) 18%, transparent); border-radius: 8px; }

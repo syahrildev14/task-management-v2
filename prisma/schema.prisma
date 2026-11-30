@@ -1,0 +1,1153 @@
+// ==========================================================
+// MODUL       : prisma/schema.prisma
+// KLASIFIKASI : DATA
+// TUJUAN      : Sumber kebenaran tunggal struktur database MySQL 8.
+// DIPANGGIL   : prisma migrate / prisma generate -> src/generated/prisma
+// RISIKO      : Salah relasi/index = data bocor antar organisasi atau KPI salah.
+// ATURAN PERMANEN (lihat docs/DATABASE_SCHEMA.md):
+//  - organizationId di setiap tabel bisnis (siap multi-organization).
+//  - users/projects/tasks memakai soft delete (deletedAt) — data KPI tidak boleh hilang.
+//  - activity_logs IMMUTABLE (dijaga trigger MySQL pada migration).
+//  - work_schedule_versions: ubah jadwal = INSERT versi baru, bukan UPDATE.
+//  - actual_minutes & KPI dibekukan saat APPROVE.
+// ==========================================================
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ----------------------------------------------------------
+// CORE
+// ----------------------------------------------------------
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String   @db.VarChar(150)
+  slug      String   @unique @db.VarChar(80)
+  timezone  String   @default("Asia/Jakarta") @db.VarChar(64)
+  // Counter nomor task (T-00001). Dinaikkan atomik di dalam transaksi pembuatan task.
+  taskSeq   Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users        User[]
+  roles        Role[]
+  projects     Project[]
+  tasks        Task[]
+  settings     SystemSetting[]
+  activityLogs ActivityLog[]
+
+  @@map("organizations")
+}
+
+model User {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  name               String    @db.VarChar(120)
+  email              String    @unique @db.VarChar(190)
+  passwordHash       String    @db.VarChar(255)
+  position           String?   @db.VarChar(120)
+  phone              String?   @db.VarChar(40)
+  isActive           Boolean   @default(true)
+  mustChangePassword Boolean   @default(false)
+  failedLoginCount   Int       @default(0)
+  lockedUntil        DateTime?
+  lastLoginAt        DateTime?
+  // Kapasitas harian tambahan (persen dari jadwal). 100 = penuh. Dipakai workload calculator.
+  capacityPercent    Int       @default(100)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  deletedAt          DateTime?
+
+  organization       Organization               @relation(fields: [organizationId], references: [id])
+  roles              UserRole[]
+  permissionOverride UserPermission[]
+  sessions           Session[]
+  assignments        TaskAssignee[]             @relation("AssigneeUser")
+  timeSegments       TaskTimeSegment[]
+  skills             MemberSkill[]
+  notifications      Notification[]
+  fcmTokens          FcmToken[]
+  notificationPrefs  NotificationPreference[]
+  projectMembers     ProjectMember[]
+  ownedProjects      Project[]                  @relation("ProjectOwner")
+  supervisedProjects Project[]                  @relation("ProjectSupervisor")
+  createdTasks       Task[]                     @relation("TaskCreator")
+  approvedTasks      Task[]                     @relation("TaskApprover")
+  comments           TaskComment[]
+  workSchedules      WorkSchedule[]
+  kpiResults         TaskKpiResult[]
+  aiConversations    AiConversation[]
+
+  @@index([organizationId, isActive])
+  @@map("users")
+}
+
+model Role {
+  id             String   @id @default(cuid())
+  organizationId String
+  key            String   @db.VarChar(60)
+  name           String   @db.VarChar(100)
+  description    String?  @db.VarChar(255)
+  // Role sistem tidak boleh dihapus (Super Admin dll), tetapi permission-nya tetap bisa diatur
+  // kecuali super_admin yang selalu memiliki seluruh permission.
+  isSystem       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id])
+  permissions  RolePermission[]
+  users        UserRole[]
+
+  @@unique([organizationId, key])
+  @@map("roles")
+}
+
+model Permission {
+  id          String  @id @default(cuid())
+  key         String  @unique @db.VarChar(80)
+  group       String  @db.VarChar(60)
+  description String? @db.VarChar(255)
+
+  roles RolePermission[]
+  users UserPermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId String
+  roleId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+// Override permission per user: granted=true menambah, granted=false mencabut.
+model UserPermission {
+  userId       String
+  permissionId String
+  granted      Boolean @default(true)
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permissionId])
+  @@map("user_permissions")
+}
+
+model Session {
+  // id = SHA-256 dari token cookie. Token mentah TIDAK pernah disimpan di DB.
+  id         String   @id @db.VarChar(64)
+  userId     String
+  expiresAt  DateTime
+  ipAddress  String?  @db.VarChar(64)
+  userAgent  String?  @db.VarChar(255)
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model SystemSetting {
+  id             String   @id @default(cuid())
+  organizationId String
+  key            String   @db.VarChar(100)
+  value          Json
+  updatedById    String?
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, key])
+  @@map("system_settings")
+}
+
+// ----------------------------------------------------------
+// PROJECT
+// ----------------------------------------------------------
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model Project {
+  id             String        @id @default(cuid())
+  organizationId String
+  code           String        @db.VarChar(20)
+  name           String        @db.VarChar(150)
+  description    String?       @db.Text
+  ownerId        String
+  supervisorId   String?
+  startDate      DateTime?     @db.Date
+  targetDate     DateTime?     @db.Date
+  status         ProjectStatus @default(PLANNING)
+  // Status sebelum diarsipkan, dipakai saat project diaktifkan kembali.
+  statusBeforeArchive ProjectStatus?
+  priority       Priority      @default(NORMAL)
+  color          String        @default("#6366f1") @db.VarChar(9)
+  archivedAt     DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+
+  organization Organization    @relation(fields: [organizationId], references: [id])
+  owner        User            @relation("ProjectOwner", fields: [ownerId], references: [id])
+  supervisor   User?           @relation("ProjectSupervisor", fields: [supervisorId], references: [id])
+  members      ProjectMember[]
+  tasks        Task[]
+  templates    TaskTemplate[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, status])
+  @@map("projects")
+}
+
+enum ProjectMemberRole {
+  OWNER
+  SUPERVISOR
+  MEMBER
+}
+
+model ProjectMember {
+  id             String            @id @default(cuid())
+  organizationId String
+  projectId      String
+  userId         String
+  role           ProjectMemberRole @default(MEMBER)
+  createdAt      DateTime          @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+// ----------------------------------------------------------
+// TASK
+// ----------------------------------------------------------
+
+// Nama status mengikuti spesifikasi lifecycle. Logika TIDAK boleh membandingkan label tampilan;
+// pakai flag di task_statuses atau helper di src/server/domain/task-status.ts.
+enum TaskStatus {
+  TODO
+  DIKERJAKAN_AKTIF
+  DIKERJAKAN_JEDA
+  REVIEW
+  SELESAI
+}
+
+enum TaskSource {
+  MANUAL
+  PROPOSAL
+  AUTOMATION
+  AI
+}
+
+// Metadata tampilan + flag perilaku per status (label & warna dapat diubah admin).
+model TaskStatusDefinition {
+  id             String     @id @default(cuid())
+  organizationId String
+  status         TaskStatus
+  label          String     @db.VarChar(60)
+  color          String     @db.VarChar(9)
+  position       Int
+  isInitial      Boolean    @default(false)
+  isWorkState    Boolean    @default(false)
+  isPaused       Boolean    @default(false)
+  isReview       Boolean    @default(false)
+  isCompleted    Boolean    @default(false)
+
+  @@unique([organizationId, status])
+  @@map("task_statuses")
+}
+
+model TaskCategory {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String   @db.VarChar(80)
+  color          String   @default("#64748b") @db.VarChar(9)
+  createdAt      DateTime @default(now())
+
+  tasks             Task[]
+  skills            MemberSkill[]
+  skillRequirements TaskSkillRequirement[]
+  templates         TaskTemplate[]
+
+  @@unique([organizationId, name])
+  @@map("task_categories")
+}
+
+model Task {
+  id               String     @id @default(cuid())
+  organizationId   String
+  code             String     @db.VarChar(20)
+  title            String     @db.VarChar(200)
+  description      String?    @db.Text
+  projectId        String?
+  categoryId       String?
+  priority         Priority   @default(NORMAL)
+  status           TaskStatus @default(TODO)
+  estimatedMinutes Int        @default(0)
+  // NULL sampai APPROVE. Saat approve dibekukan (jumlah realisasi seluruh assignee, jam kerja saja).
+  actualMinutes    Int?
+  startDate        DateTime?
+  dueDate          DateTime?
+  // Deadline pertama sebelum ada perpanjangan. Dasar penilaian on-time KPI.
+  originalDueDate  DateTime?
+  createdById      String
+  approvedById     String?
+  submittedAt      DateTime?
+  approvedAt       DateTime?
+  startedAt        DateTime?
+  rejectionCount   Int        @default(0)
+  // Rating kualitas 1-5 dari approver (opsional).
+  qualityRating    Int?
+  source           TaskSource @default(MANUAL)
+  templateId       String?
+  // Kunci periode automation. UNIQUE(templateId, periodKey) mencegah task ganda dari scheduler/retry.
+  periodKey        String?    @db.VarChar(40)
+  // Optimistic locking: setiap transisi status menaikkan version. Mencegah double submit/race.
+  version          Int        @default(0)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  deletedAt        DateTime?
+
+  organization       Organization           @relation(fields: [organizationId], references: [id])
+  project            Project?               @relation(fields: [projectId], references: [id])
+  category           TaskCategory?          @relation(fields: [categoryId], references: [id])
+  createdBy          User                   @relation("TaskCreator", fields: [createdById], references: [id])
+  approvedBy         User?                  @relation("TaskApprover", fields: [approvedById], references: [id])
+  template           TaskTemplate?          @relation(fields: [templateId], references: [id])
+  assignees          TaskAssignee[]
+  checklist          TaskChecklistItem[]
+  timeSegments       TaskTimeSegment[]
+  comments           TaskComment[]
+  attachments        TaskAttachment[]
+  tags               TaskTagRelation[]
+  dependencies       TaskDependency[]       @relation("TaskDependsOn")
+  dependents         TaskDependency[]       @relation("TaskDependent")
+  approvals          TaskApproval[]
+  extensions         DeadlineExtension[]
+  kpiResults         TaskKpiResult[]
+  skillRequirements  TaskSkillRequirement[]
+  workloadRequests   WorkloadAdjustmentRequest[]
+
+  @@unique([organizationId, code])
+  @@unique([templateId, periodKey])
+  @@index([organizationId, status, deletedAt])
+  @@index([organizationId, dueDate])
+  @@index([projectId, status])
+  @@map("tasks")
+}
+
+model TaskAssignee {
+  id               String    @id @default(cuid())
+  organizationId   String
+  taskId           String
+  userId           String
+  // false = sudah dipindahkan. Baris TIDAK dihapus agar riwayat & segmen waktu tetap utuh.
+  isActive         Boolean   @default(true)
+  assignedById     String?
+  assignedAt       DateTime  @default(now())
+  unassignedAt     DateTime?
+  // Realisasi menit milik assignee ini, dibekukan saat APPROVE.
+  actualMinutes    Int?
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation("AssigneeUser", fields: [userId], references: [id])
+
+  @@unique([taskId, userId])
+  @@index([userId, isActive])
+  @@map("task_assignees")
+}
+
+model TaskTag {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String   @db.VarChar(50)
+  color          String   @default("#94a3b8") @db.VarChar(9)
+  createdAt      DateTime @default(now())
+
+  tasks TaskTagRelation[]
+
+  @@unique([organizationId, name])
+  @@map("task_tags")
+}
+
+model TaskTagRelation {
+  taskId String
+  tagId  String
+
+  task Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  tag  TaskTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, tagId])
+  @@index([tagId])
+  @@map("task_tag_relations")
+}
+
+model TaskChecklistItem {
+  id             String    @id @default(cuid())
+  organizationId String
+  taskId         String
+  title          String    @db.VarChar(255)
+  isDone         Boolean   @default(false)
+  doneAt         DateTime?
+  doneById       String?
+  position       Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, position])
+  @@map("task_checklists")
+}
+
+enum SegmentCloseReason {
+  HOLD
+  SUBMIT
+  ADMIN
+  REASSIGN
+}
+
+model TaskTimeSegment {
+  id             String              @id @default(cuid())
+  organizationId String
+  taskId         String
+  userId         String
+  startedAt      DateTime
+  endedAt        DateTime?
+  closeReason    SegmentCloseReason?
+  // Terisi "taskId:userId" selama segmen terbuka, NULL setelah ditutup.
+  // UNIQUE + NULL-ganda-diperbolehkan MySQL = maksimal 1 segmen terbuka per assignee per task,
+  // dijamin database walau ada klik ganda/race condition.
+  openKey        String?             @unique @db.VarChar(80)
+  createdAt      DateTime            @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([taskId, userId])
+  @@index([userId, startedAt])
+  @@map("task_time_segments")
+}
+
+model TaskComment {
+  id             String    @id @default(cuid())
+  organizationId String
+  taskId         String
+  authorId       String
+  body           String    @db.Text
+  editedAt       DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  task     Task                 @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author   User                 @relation(fields: [authorId], references: [id])
+  mentions TaskCommentMention[]
+
+  @@index([taskId, createdAt])
+  @@map("task_comments")
+}
+
+model TaskCommentMention {
+  commentId String
+  userId    String
+
+  comment TaskComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, userId])
+  @@map("task_comment_mentions")
+}
+
+model TaskAttachment {
+  id             String    @id @default(cuid())
+  organizationId String
+  taskId         String
+  uploaderId     String
+  originalName   String    @db.VarChar(255)
+  // Lokasi fisik relatif terhadap STORAGE_DIR. Dipisah dari metadata agar storage bisa dipindah (S3 dll).
+  storageKey     String    @unique @db.VarChar(255)
+  mimeType       String    @db.VarChar(120)
+  sizeBytes      Int
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@map("task_attachments")
+}
+
+model TaskDependency {
+  taskId          String
+  dependsOnTaskId String
+
+  task      Task @relation("TaskDependsOn", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn Task @relation("TaskDependent", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, dependsOnTaskId])
+  @@map("task_dependencies")
+}
+
+// ----------------------------------------------------------
+// WORKLOAD
+// ----------------------------------------------------------
+
+model MemberSkill {
+  id             String @id @default(cuid())
+  organizationId String
+  userId         String
+  categoryId     String
+  // 1 (pemula) .. 5 (ahli)
+  level          Int    @default(3)
+
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category TaskCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, categoryId])
+  @@map("member_skills")
+}
+
+model TaskSkillRequirement {
+  id         String @id @default(cuid())
+  taskId     String
+  categoryId String
+  minLevel   Int    @default(1)
+
+  task     Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  category TaskCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, categoryId])
+  @@map("task_skill_requirements")
+}
+
+// Jejak rekomendasi yang ditampilkan ke admin (audit keputusan assignment).
+model AssignmentRecommendation {
+  id             String   @id @default(cuid())
+  organizationId String
+  requestedById  String
+  taskId         String?
+  input          Json
+  result         Json
+  chosenUserId   String?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@map("assignment_recommendations")
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum WorkloadRequestType {
+  REQUEST_HELP
+  TRANSFER_TASK
+  ADJUST_DEADLINE
+  CAPACITY_FULL
+}
+
+model WorkloadAdjustmentRequest {
+  id             String              @id @default(cuid())
+  organizationId String
+  requesterId    String
+  type           WorkloadRequestType
+  taskId         String?
+  // Usulan member (contoh: rekan yang diminta membantu / deadline baru). Bukan perintah otomatis.
+  suggestedUserId String?
+  suggestedDueDate DateTime?
+  reason         String              @db.Text
+  status         RequestStatus       @default(PENDING)
+  decidedById    String?
+  decidedAt      DateTime?
+  decisionNote   String?             @db.Text
+  appliedChanges Json?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  task Task? @relation(fields: [taskId], references: [id])
+
+  @@index([organizationId, status])
+  @@index([requesterId])
+  @@map("workload_adjustment_requests")
+}
+
+// ----------------------------------------------------------
+// SCHEDULE
+// ----------------------------------------------------------
+
+model WorkSchedule {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String   @db.VarChar(100)
+  // NULL = jadwal organisasi. Terisi = jadwal khusus user tersebut.
+  userId         String?
+  isDefault      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  user     User?                 @relation(fields: [userId], references: [id])
+  versions WorkScheduleVersion[]
+
+  @@index([organizationId, userId])
+  @@map("work_schedules")
+}
+
+// Versi jadwal: perubahan = INSERT baris baru dengan effectiveFrom baru.
+// Perhitungan segmen lama memakai versi yang berlaku pada tanggal segmen tsb.
+model WorkScheduleVersion {
+  id            String   @id @default(cuid())
+  scheduleId    String
+  version       Int
+  effectiveFrom DateTime @db.Date
+  timezone      String   @default("Asia/Jakarta") @db.VarChar(64)
+  // [{ weekday:0-6 (0=Minggu), start:"08:00", end:"17:00", breaks:[{start:"12:00",end:"13:00"}] }]
+  days          Json
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  schedule WorkSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleId, version])
+  @@index([scheduleId, effectiveFrom])
+  @@map("work_schedule_versions")
+}
+
+enum HolidayType {
+  NATIONAL
+  COMPANY
+}
+
+model Holiday {
+  id             String      @id @default(cuid())
+  organizationId String
+  date           DateTime    @db.Date
+  name           String      @db.VarChar(120)
+  type           HolidayType @default(NATIONAL)
+  createdAt      DateTime    @default(now())
+
+  @@unique([organizationId, date])
+  @@map("holidays")
+}
+
+// ----------------------------------------------------------
+// APPROVAL
+// ----------------------------------------------------------
+
+model TaskProposal {
+  id               String        @id @default(cuid())
+  organizationId   String
+  proposerId       String
+  projectId        String?
+  categoryId       String?
+  title            String        @db.VarChar(200)
+  description      String?       @db.Text
+  priority         Priority      @default(NORMAL)
+  estimatedMinutes Int           @default(0)
+  dueDate          DateTime?
+  status           RequestStatus @default(PENDING)
+  reviewerId       String?
+  reviewedAt       DateTime?
+  rejectionReason  String?       @db.Text
+  taskId           String?       @unique
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([organizationId, status])
+  @@index([proposerId])
+  @@map("task_proposals")
+}
+
+enum ApprovalAction {
+  APPROVED
+  REJECTED
+}
+
+// Riwayat setiap keputusan review (satu task bisa ditolak berkali-kali sebelum disetujui).
+model TaskApproval {
+  id             String         @id @default(cuid())
+  organizationId String
+  taskId         String
+  reviewerId     String
+  action         ApprovalAction
+  reason         String?        @db.Text
+  qualityRating  Int?
+  createdAt      DateTime       @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@map("task_approvals")
+}
+
+model DeadlineExtension {
+  id                       String        @id @default(cuid())
+  organizationId           String
+  taskId                   String
+  requesterId              String
+  currentDueDate           DateTime?
+  requestedDueDate         DateTime
+  additionalMinutes        Int           @default(0)
+  reason                   String        @db.Text
+  evidenceAttachmentId     String?
+  status                   RequestStatus @default(PENDING)
+  decidedById              String?
+  decidedAt                DateTime?
+  decisionNote             String?       @db.Text
+  approvedDueDate          DateTime?
+  approvedAdditionalMinutes Int?
+  createdAt                DateTime      @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@index([taskId])
+  @@map("deadline_extensions")
+}
+
+// ----------------------------------------------------------
+// AUTOMATION
+// ----------------------------------------------------------
+
+enum AutomationStrategy {
+  TIME_BASED
+  COMPLETION_BASED
+  CALENDAR_ANCHORED
+}
+
+enum RecurrenceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  CUSTOM_INTERVAL
+}
+
+enum HolidayPolicy {
+  NONE
+  SKIP
+  SHIFT_NEXT_WORKDAY
+}
+
+model TaskTemplate {
+  id               String              @id @default(cuid())
+  organizationId   String
+  name             String              @db.VarChar(150)
+  title            String              @db.VarChar(200)
+  description      String?             @db.Text
+  projectId        String?
+  categoryId       String?
+  priority         Priority            @default(NORMAL)
+  estimatedMinutes Int                 @default(60)
+  strategy         AutomationStrategy  @default(TIME_BASED)
+  frequency        RecurrenceFrequency @default(DAILY)
+  // Untuk CUSTOM_INTERVAL: setiap N hari.
+  intervalDays     Int?
+  // Untuk WEEKLY/CALENDAR_ANCHORED: [1,3,5] (0=Minggu).
+  weekdays         Json?
+  // Untuk MONTHLY/CALENDAR_ANCHORED: [1,15,31] (31 = akhir bulan bila bulan lebih pendek).
+  monthDays        Json?
+  startDate        DateTime            @db.Date
+  endDate          DateTime?           @db.Date
+  // Deadline = tanggal periode + dueOffsetDays (hari kerja), jam selesai kerja.
+  dueOffsetDays    Int                 @default(0)
+  maxActiveTasks   Int                 @default(1)
+  holidayPolicy    HolidayPolicy       @default(SHIFT_NEXT_WORKDAY)
+  isActive         Boolean             @default(true)
+  createdById      String
+  lastRunAt        DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  project   Project?                @relation(fields: [projectId], references: [id])
+  category  TaskCategory?           @relation(fields: [categoryId], references: [id])
+  checklist TaskTemplateChecklist[]
+  assignees TaskTemplateAssignee[]
+  tasks     Task[]
+  runLogs   AutomationRunLog[]
+
+  @@index([organizationId, isActive])
+  @@map("task_templates")
+}
+
+model TaskTemplateChecklist {
+  id         String @id @default(cuid())
+  templateId String
+  title      String @db.VarChar(255)
+  position   Int    @default(0)
+
+  template TaskTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@map("task_template_checklists")
+}
+
+model TaskTemplateAssignee {
+  templateId String
+  userId     String
+
+  template TaskTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@id([templateId, userId])
+  @@map("task_template_assignees")
+}
+
+enum AutomationRunStatus {
+  CREATED
+  SKIPPED
+  DEFERRED
+  FAILED
+}
+
+model AutomationRunLog {
+  id             String              @id @default(cuid())
+  organizationId String
+  templateId     String
+  periodKey      String              @db.VarChar(40)
+  status         AutomationRunStatus
+  message        String?             @db.Text
+  taskId         String?
+  createdAt      DateTime            @default(now())
+
+  template TaskTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@index([templateId, periodKey])
+  @@map("automation_run_logs")
+}
+
+// ----------------------------------------------------------
+// KPI
+// ----------------------------------------------------------
+
+// Konfigurasi KPI versioned: ubah formula = versi baru. Hasil lama tetap menunjuk versinya.
+model KpiConfiguration {
+  id             String   @id @default(cuid())
+  organizationId String
+  version        Int
+  isActive       Boolean  @default(false)
+  // { weights:{completion,onTime,efficiency,quality,revision}, basePoints, priorityMultiplier:{...}, ... }
+  config         Json
+  note           String?  @db.VarChar(255)
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  results TaskKpiResult[]
+
+  @@unique([organizationId, version])
+  @@map("kpi_configurations")
+}
+
+// Hasil KPI per task per assignee, dihitung SEKALI saat APPROVE dan tidak dihitung ulang.
+model TaskKpiResult {
+  id                String   @id @default(cuid())
+  organizationId    String
+  taskId            String
+  userId            String
+  configId          String
+  onTime            Boolean
+  efficient         Boolean
+  estimatedMinutes  Int
+  actualMinutes     Int
+  qualityRating     Int?
+  rejectionCount    Int
+  points            Float
+  score             Float
+  approvedAt        DateTime
+  createdAt         DateTime @default(now())
+
+  task   Task             @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user   User             @relation(fields: [userId], references: [id])
+  config KpiConfiguration @relation(fields: [configId], references: [id])
+
+  @@unique([taskId, userId])
+  @@index([organizationId, approvedAt])
+  @@index([userId, approvedAt])
+  @@map("task_kpi_results")
+}
+
+// ----------------------------------------------------------
+// NOTIFICATION
+// ----------------------------------------------------------
+
+model Notification {
+  id             String    @id @default(cuid())
+  organizationId String
+  userId         String
+  type           String    @db.VarChar(60)
+  title          String    @db.VarChar(200)
+  body           String?   @db.Text
+  link           String?   @db.VarChar(255)
+  entityType     String?   @db.VarChar(40)
+  entityId       String?   @db.VarChar(40)
+  // Kunci anti-duplikat (contoh: "deadline:taskId:2026-01-31:userId").
+  dedupeKey      String?   @unique @db.VarChar(191)
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+enum DeliveryStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+// Antrian push FCM. Diproses worker/cron, tidak menghambat transaksi utama.
+model NotificationDelivery {
+  id             String         @id @default(cuid())
+  notificationId String         @unique
+  status         DeliveryStatus @default(PENDING)
+  attempts       Int            @default(0)
+  nextAttemptAt  DateTime       @default(now())
+  lastError      String?        @db.Text
+  sentAt         DateTime?
+  createdAt      DateTime       @default(now())
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@map("notification_deliveries")
+}
+
+model NotificationPreference {
+  id     String  @id @default(cuid())
+  userId String
+  type   String  @db.VarChar(60)
+  inApp  Boolean @default(true)
+  push   Boolean @default(true)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type])
+  @@map("notification_preferences")
+}
+
+model FcmToken {
+  id         String   @id @default(cuid())
+  userId     String
+  token      String   @db.VarChar(512)
+  // SHA-256 token untuk unique index (token FCM terlalu panjang untuk index langsung).
+  tokenHash  String   @unique @db.VarChar(64)
+  userAgent  String?  @db.VarChar(255)
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("fcm_tokens")
+}
+
+// ----------------------------------------------------------
+// AI
+// ----------------------------------------------------------
+
+enum AiProvider {
+  OPENAI
+  ANTHROPIC
+  OPENAI_COMPATIBLE
+  // Google Gemini — dipanggil lewat endpoint OpenAI-compatible resmi Google (lihat src/server/ai/provider.ts).
+  GEMINI
+}
+
+model AiProviderConfig {
+  id              String     @id @default(cuid())
+  organizationId  String
+  name            String     @db.VarChar(100)
+  provider        AiProvider
+  model           String     @db.VarChar(120)
+  // AES-256-GCM (kunci dari APP_ENCRYPTION_KEY). Tidak pernah dikirim ke browser.
+  apiKeyEncrypted String?    @db.Text
+  baseUrl         String?    @db.VarChar(255)
+  temperature     Float      @default(0.2)
+  maxTokens       Int        @default(2048)
+  isActive        Boolean    @default(true)
+  isDefault       Boolean    @default(false)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([organizationId, isActive])
+  @@map("ai_provider_configs")
+}
+
+model AiConversation {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  title          String   @db.VarChar(200)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AiMessage[]
+  drafts   AiActionDraft[]
+
+  @@index([userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+enum AiMessageRole {
+  USER
+  ASSISTANT
+  TOOL
+}
+
+model AiMessage {
+  id             String        @id @default(cuid())
+  conversationId String
+  role           AiMessageRole
+  content        String        @db.Text
+  // Untuk ASSISTANT: daftar tool call. Untuk TOOL: { toolCallId, name }.
+  toolData       Json?
+  draftId        String?
+  provider       String?       @db.VarChar(40)
+  model          String?       @db.VarChar(120)
+  createdAt      DateTime      @default(now())
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("ai_messages")
+}
+
+enum AiDraftStatus {
+  PENDING
+  EXECUTED
+  CANCELLED
+  FAILED
+  EXPIRED
+}
+
+// Draft mutasi dari AI. Hanya dieksekusi lewat tombol KONFIRMASI dari user terautentikasi.
+// Klaim "sudah disetujui" dari model TIDAK berarti apa-apa.
+model AiActionDraft {
+  id             String        @id @default(cuid())
+  organizationId String
+  conversationId String
+  userId         String
+  actionType     String        @db.VarChar(40)
+  payload        Json
+  summary        String        @db.Text
+  status         AiDraftStatus @default(PENDING)
+  result         Json?
+  error          String?       @db.Text
+  // Diisi saat konfirmasi; UNIQUE mencegah eksekusi ganda (double click / retry jaringan).
+  idempotencyKey String?       @unique @db.VarChar(80)
+  expiresAt      DateTime
+  executedAt     DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@map("ai_action_drafts")
+}
+
+model AiToolExecutionLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  conversationId String?
+  provider       String   @db.VarChar(40)
+  model          String   @db.VarChar(120)
+  toolName       String   @db.VarChar(60)
+  input          Json?
+  outputSummary  String?  @db.Text
+  success        Boolean
+  error          String?  @db.Text
+  durationMs     Int
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([userId, createdAt])
+  @@map("ai_tool_execution_logs")
+}
+
+// ----------------------------------------------------------
+// AUDIT
+// ----------------------------------------------------------
+
+// IMMUTABLE. Trigger MySQL menolak UPDATE/DELETE (lihat migration activity_log_immutable).
+model ActivityLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  actorId        String?
+  action         String   @db.VarChar(80)
+  entityType     String   @db.VarChar(40)
+  entityId       String   @db.VarChar(40)
+  projectId      String?
+  taskId         String?
+  oldValue       Json?
+  newValue       Json?
+  ipAddress      String?  @db.VarChar(64)
+  userAgent      String?  @db.VarChar(255)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, entityType, entityId])
+  @@index([taskId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("activity_logs")
+}
+
+// Rate limit berbasis DB (login, AI) agar tetap berlaku walau ada beberapa instance server.
+model RateLimitBucket {
+  key       String   @id @db.VarChar(191)
+  count     Int
+  resetAt   DateTime
+
+  @@map("rate_limit_buckets")
+}
