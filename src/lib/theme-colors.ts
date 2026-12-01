@@ -94,6 +94,19 @@ const LIGHT_TEXT_MAX_L = 0.68;
 const onColor = (o: Oklch) => (o.l > LIGHT_TEXT_MAX_L ? "oklch(0.205 0 0)" : "oklch(0.985 0 0)");
 
 /**
+ * Warna cahaya latar (body::before di globals.css & halaman login) — semuanya turunan warna tema:
+ *   --glow-1 = hue tema (kanan-atas), --glow-2 = hue +40° (kanan-bawah), --glow-3 = hue −40° (kiri-bawah),
+ *   --glow-mid = hue +70° (tengah, sangat tipis). Palet analog → bervariasi namun tetap selaras dengan tema.
+ * Chroma dibatasi agar tidak "neon"; warna abu-abu (custom chroma ~0) menghasilkan cahaya netral.
+ */
+function glowTokens(b: Oklch, mode: "light" | "dark"): Record<"--glow-1" | "--glow-2" | "--glow-3" | "--glow-mid", string> {
+  const c = clamp(b.c, 0, 0.2);
+  const l = mode === "light" ? 0.72 : 0.58;
+  const at = (dh: number, ll = l) => fmt({ l: ll, c, h: (((b.h + dh) % 360) + 360) % 360 });
+  return { "--glow-1": at(0), "--glow-2": at(40), "--glow-3": at(-40), "--glow-mid": at(70, mode === "light" ? 0.8 : 0.6) };
+}
+
+/**
  * Turunkan seluruh token warna dari SATU warna dasar.
  * Rasio (×0.7, ×0.9, L 0.673, dst.) dikalibrasi dari palet indigo bawaan shadcn di globals.css,
  * sehingga preset "indigo" menghasilkan nilai yang (hampir) sama dengan tampilan sebelumnya.
@@ -103,6 +116,7 @@ export function themeTokens(a: AppearanceSettings) {
   const dark: Oklch = { l: clamp(Math.max(b.l + 0.16, 0.673), 0.6, 0.82), c: b.c * 0.7, h: b.h };
   return {
     light: {
+      ...glowTokens(b, "light"),
       "--primary": fmt(b),
       "--primary-foreground": onColor(b),
       "--ring": fmt({ l: clamp(b.l + 0.16, 0.55, 0.85), c: b.c * 0.7, h: b.h }),
@@ -111,6 +125,7 @@ export function themeTokens(a: AppearanceSettings) {
       "--sidebar-primary-foreground": onColor(b),
     },
     dark: {
+      ...glowTokens(b, "dark"),
       "--primary": fmt(dark),
       "--primary-foreground": onColor(dark),
       "--ring": fmt({ l: clamp(dark.l - 0.088, 0.45, 0.8), c: b.c * 0.89, h: b.h }),

@@ -42,9 +42,8 @@ export default async function LoginPage() {
       {/* Warna tema organisasi juga berlaku di login (CSS dari nilai tervalidasi — lihat lib/theme-colors.ts). */}
       {appearance && <style id="org-theme" dangerouslySetInnerHTML={{ __html: buildThemeCss(appearance) }} />}
 
-      {/* Cahaya dekoratif mengikuti warna tema; di atas gradasi body::before (globals.css). */}
-      <div aria-hidden className="pointer-events-none absolute -top-40 -left-40 size-[34rem] rounded-full bg-primary/25 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -right-48 -bottom-48 size-[38rem] rounded-full bg-chart-2/20 blur-3xl" />
+      {/* Cahaya dekoratif mengikuti warna tema; di atas gradasi body::before (globals.css). Cahaya kiri-atas sengaja dihapus. */}
+      <div aria-hidden className="pointer-events-none absolute -right-48 -bottom-48 size-[38rem] rounded-full bg-(--glow-2)/20 blur-3xl" />
 
       <div className="relative mx-auto grid min-h-screen w-full max-w-7xl items-center gap-8 px-5 py-8 lg:grid-cols-[1.15fr_1fr] lg:gap-14 lg:px-12">
         {/* ---------------- Kiri: identitas + cerita produk + animasi ---------------- */}

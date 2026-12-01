@@ -10,6 +10,9 @@
 import type { NextConfig } from "next";
 
 const isProd = process.env.NODE_ENV === "production";
+// HSTS hanya bila aplikasi memang disajikan via HTTPS. Aturan sama dengan cookieSecure() di src/server/auth/session.ts:
+// COOKIE_SECURE=false (akses http di jaringan lokal/presentasi) → tanpa HSTS.
+const httpsOnly = process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE.trim().toLowerCase() === "true" : isProd;
 
 const csp = [
   "default-src 'self'",
@@ -34,7 +37,7 @@ const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-  ...(isProd ? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }] : []),
+  ...(httpsOnly ? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }] : []),
 ];
 
 const nextConfig: NextConfig = {

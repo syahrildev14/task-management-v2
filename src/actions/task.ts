@@ -13,7 +13,7 @@
 import { mutation, authed, serialize } from "@/server/action-utils";
 import { createTask, updateTask, deleteTask, setAssignees, addChecklistItems, toggleChecklistItem, updateChecklistItem, deleteChecklistItem, upsertCategory } from "@/server/services/task.service";
 import { transitionTask } from "@/server/services/task-transition.service";
-import { addComment, editComment, deleteComment, deleteAttachment } from "@/server/services/collaboration.service";
+import { addComment, editComment, deleteComment, deleteAttachment, addTaskLink, deleteTaskLink } from "@/server/services/collaboration.service";
 import { recommendAssignees, recordRecommendationChoice } from "@/server/services/workload.service";
 import { onTaskCompleted } from "@/server/services/automation.service";
 import type { TaskInput, TaskUpdateInput } from "@/lib/validation/task";
@@ -75,6 +75,15 @@ export async function deleteCommentAction(commentId: string) {
 }
 export async function deleteAttachmentAction(id: string) {
   return mutation((ctx) => deleteAttachment(ctx, id).then(() => true), "Lampiran dihapus");
+}
+
+/** Link laporan (opsional, sebelum SUBMIT). Validasi URL http(s) & izin di collaboration.service. */
+export async function addTaskLinkAction(taskId: string, input: { url: string; title?: string }) {
+  return mutation((ctx) => addTaskLink(ctx, taskId, input).then(() => true), "Link laporan ditambahkan");
+}
+
+export async function deleteTaskLinkAction(id: string) {
+  return mutation((ctx) => deleteTaskLink(ctx, id).then(() => true), "Link dihapus");
 }
 
 export async function recommendAssigneesAction(input: { estimatedMinutes: number; dueDate?: string | null; categoryId?: string | null }) {

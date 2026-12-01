@@ -12,6 +12,7 @@
  */
 import { z } from "zod";
 import { db } from "@/server/db";
+import { likeSafe } from "@/server/search";
 import { requirePermission, type AuthContext } from "@/server/auth/context";
 import { systemActor, writeAudit } from "@/server/audit";
 import { notFound, validation } from "@/server/errors";
@@ -61,13 +62,116 @@ function toRule(t: TaskTemplate): RecurrenceRule {
   };
 }
 
-export async function listTemplates(ctx: AuthContext) {
+/**
+ * Filter daftar template (halaman /automation, dari URL → TIDAK dipercaya: divalidasi zod, nilai liar dibuang).
+ * q = cari di nama template, judul task, deskripsi (collation MySQL case-insensitive; wildcard di-escape).
+ */
+const idRe = /^[a-z0-9]{10,40}$/i;
+const templateFilterSchema = z.object({
+  q: z.string().trim().max(100).optional().catch(undefined),
+  status: z.enum(["active", "inactive"]).optional().catch(undefined),
+  strategy: z.enum(["TIME_BASED", "COMPLETION_BASED", "CALENDAR_ANCHORED"]).optional().catch(undefined),
+  frequency: z.enum(["DAILY", "WEEKLY", "MONTHLY", "CUSTOM_INTERVAL"]).optional().catch(undefined),
+  priority: priorityEnum.optional().catch(undefined),
+  projectId: z.string().regex(idRe).optional().catch(undefined),
+  assigneeId: z.string().regex(idRe).optional().catch(undefined),
+});
+export type TemplateFilter = z.input<typeof templateFilterSchema>;
+
+function templateWhere(ctx: AuthContext, rawFilter: TemplateFilter) {
+  const f = templateFilterSchema.parse(rawFilter);
+  return {
+    organizationId: ctx.orgId,
+    ...(f.q && { OR: [{ name: { contains: likeSafe(f.q) } }, { title: { contains: likeSafe(f.q) } }, { description: { contains: likeSafe(f.q) } }] }),
+    ...(f.status && { isActive: f.status === "active" }),
+    ...(f.strategy && { strategy: f.strategy }),
+    ...(f.frequency && { frequency: f.frequency }),
+    ...(f.priority && { priority: f.priority }),
+    ...(f.projectId && { projectId: f.projectId }),
+    ...(f.assigneeId && { assignees: { some: { userId: f.assigneeId } } }),
+  };
+}
+
+const templateInclude = { project: { select: { name: true, color: true } }, checklist: { orderBy: { position: "asc" as const } }, assignees: true, _count: { select: { tasks: true } } };
+
+/** Semua template yang cocok filter (tanpa paginasi) — dipakai test & pemanggil internal. */
+export async function listTemplates(ctx: AuthContext, rawFilter: TemplateFilter = {}) {
   requirePermission(ctx, "tasktemplate.manage");
-  return db.taskTemplate.findMany({
-    where: { organizationId: ctx.orgId },
-    include: { project: { select: { name: true, color: true } }, checklist: { orderBy: { position: "asc" } }, assignees: true, _count: { select: { tasks: true } } },
-    orderBy: { createdAt: "desc" },
-  });
+  return db.taskTemplate.findMany({ where: templateWhere(ctx, rawFilter), include: templateInclude, orderBy: { createdAt: "desc" } });
+}
+
+export const TEMPLATE_SORTS = { newest: "Terbaru", name: "Nama (A–Z)", lastRun: "Run terakhir", tasks: "Task terbanyak" } as const;
+export const TEMPLATE_PAGE_SIZES = [25, 50, 100] as const;
+const pageSchema = z.object({
+  page: z.coerce.number().int().min(1).max(100000).catch(1),
+  pageSize: z.coerce.number().refine((n) => (TEMPLATE_PAGE_SIZES as readonly number[]).includes(n)).catch(25),
+  sort: z.enum(Object.keys(TEMPLATE_SORTS) as [keyof typeof TEMPLATE_SORTS]).catch("newest"),
+});
+
+/** Halaman /automation: daftar berpaginasi + urutan + ringkasan jumlah (total org / aktif / nonaktif). */
+export async function pageTemplates(ctx: AuthContext, raw: TemplateFilter & { page?: unknown; pageSize?: unknown; sort?: unknown }) {
+  requirePermission(ctx, "tasktemplate.manage");
+  const p = pageSchema.parse({ page: raw.page ?? undefined, pageSize: raw.pageSize ?? undefined, sort: raw.sort ?? undefined });
+  const where = templateWhere(ctx, raw);
+  const orderBy =
+    p.sort === "name" ? [{ name: "asc" as const }] :
+    p.sort === "lastRun" ? [{ lastRunAt: { sort: "desc" as const, nulls: "last" as const } }, { createdAt: "desc" as const }] :
+    p.sort === "tasks" ? [{ tasks: { _count: "desc" as const } }, { createdAt: "desc" as const }] :
+    [{ createdAt: "desc" as const }];
+  const [total, orgTotal, orgActive] = await Promise.all([
+    db.taskTemplate.count({ where }),
+    db.taskTemplate.count({ where: { organizationId: ctx.orgId } }),
+    db.taskTemplate.count({ where: { organizationId: ctx.orgId, isActive: true } }),
+  ]);
+  const pages = Math.max(1, Math.ceil(total / p.pageSize));
+  const page = Math.min(p.page, pages); // halaman di luar jangkauan (mis. setelah hapus massal) → halaman terakhir
+  const items = await db.taskTemplate.findMany({ where, include: templateInclude, orderBy, skip: (page - 1) * p.pageSize, take: p.pageSize });
+  return { items, total, page, pages, pageSize: p.pageSize, sort: p.sort, summary: { total: orgTotal, active: orgActive, inactive: orgTotal - orgActive } };
+}
+
+/** Target aksi massal: daftar id ATAU "semua hasil filter" (maks. BULK_MAX). */
+export const BULK_MAX = 500;
+const bulkTargetSchema = z.union([
+  z.object({ ids: z.array(z.string().regex(idRe)).min(1, "Pilih minimal satu template.").max(BULK_MAX) }),
+  z.object({ filter: z.record(z.string(), z.unknown()) }),
+]);
+export type BulkTarget = z.input<typeof bulkTargetSchema>;
+
+async function resolveBulkIds(ctx: AuthContext, raw: BulkTarget) {
+  const t = bulkTargetSchema.parse(raw);
+  const where = "ids" in t ? { organizationId: ctx.orgId, id: { in: [...new Set(t.ids)] } } : templateWhere(ctx, t.filter as TemplateFilter);
+  const rows = await db.taskTemplate.findMany({ where, select: { id: true, isActive: true }, take: BULK_MAX + 1 });
+  if (rows.length > BULK_MAX) throw validation(`Maksimal ${BULK_MAX} template per aksi massal. Persempit filter terlebih dahulu.`);
+  return rows;
+}
+
+/**
+ * Aktifkan / nonaktifkan template (satuan dari switch baris, atau massal).
+ * Hanya template milik organisasi; hanya yang statusnya BERUBAH yang diaudit.
+ */
+export async function setTemplatesActive(ctx: AuthContext, target: BulkTarget, active: boolean) {
+  requirePermission(ctx, "tasktemplate.manage");
+  const rows = await resolveBulkIds(ctx, target);
+  const changed = rows.filter((r) => r.isActive !== active).map((r) => r.id);
+  if (changed.length) {
+    await db.$transaction(async (tx) => {
+      await tx.taskTemplate.updateMany({ where: { organizationId: ctx.orgId, id: { in: changed } }, data: { isActive: active } });
+      for (const id of changed) await writeAudit(tx, ctx, { action: active ? "template.activated" : "template.deactivated", entityType: "task_template", entityId: id });
+    });
+  }
+  return { matched: rows.length, changed: changed.length };
+}
+
+/** Hapus massal — aturan sama dengan deleteTemplate (yang sudah menghasilkan task hanya dinonaktifkan). */
+export async function deleteTemplates(ctx: AuthContext, target: BulkTarget) {
+  requirePermission(ctx, "tasktemplate.manage");
+  const rows = await resolveBulkIds(ctx, target);
+  let deleted = 0, deactivated = 0;
+  for (const r of rows) {
+    const res = await deleteTemplate(ctx, r.id);
+    if (res === "deactivated") deactivated++; else deleted++;
+  }
+  return { deleted, deactivated };
 }
 
 export async function saveTemplate(ctx: AuthContext, id: string | null, raw: TemplateInput) {

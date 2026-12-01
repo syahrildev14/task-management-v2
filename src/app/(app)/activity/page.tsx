@@ -33,7 +33,7 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
   ]);
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
   const qs = (page: number) => { const u = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : []))); u.set("page", String(page)); return `?${u}`; };
-  const ENTITIES = ["task", "project", "user", "role", "comment", "attachment", "deadline_extension", "task_proposal", "workload_request", "task_template", "work_schedule", "holiday", "kpi_configuration", "ai_draft", "ai_conversation", "ai_provider_config", "settings"];
+  const ENTITIES = ["task", "project", "user", "role", "comment", "attachment", "task_link", "deadline_extension", "task_proposal", "workload_request", "task_template", "work_schedule", "holiday", "kpi_configuration", "ai_draft", "ai_conversation", "ai_provider_config", "settings"];
   // SelectField merender <input hidden name=...> sehingga form GET di server component tetap bekerja tanpa JS tambahan.
   const w = "w-auto min-w-36";
   return (

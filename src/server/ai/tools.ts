@@ -13,6 +13,7 @@
  */
 import { z } from "zod";
 import { db } from "@/server/db";
+import { likeSafe } from "@/server/search";
 import { hasAny, type AuthContext } from "@/server/auth/context";
 import { forbidden } from "@/server/errors";
 import type { PermissionKey } from "@/lib/permissions";
@@ -54,7 +55,7 @@ export const TOOLS = [
     schema: z.object({ query: z.string().max(100).optional().describe("Nama/jabatan/email; kosong = semua"), limit: z.number().int().min(1).max(50).optional() }),
     run: async ({ ctx }, a) => {
       const users = await db.user.findMany({
-        where: { organizationId: ctx.orgId, isActive: true, deletedAt: null, ...(a.query ? { OR: [{ name: { contains: a.query } }, { position: { contains: a.query } }, { email: { contains: a.query } }] } : {}) },
+        where: { organizationId: ctx.orgId, isActive: true, deletedAt: null, ...(a.query ? { OR: [{ name: { contains: likeSafe(a.query) } }, { position: { contains: likeSafe(a.query) } }, { email: { contains: likeSafe(a.query) } }] } : {}) },
         select: { id: true, name: true, position: true, email: true, roles: { select: { role: { select: { key: true, name: true } } } }, skills: { select: { level: true, category: { select: { name: true } } } } },
         take: a.limit ?? 20,
         orderBy: { name: "asc" },
@@ -92,12 +93,12 @@ export const TOOLS = [
   }),
   tool({
     name: "get_task_detail",
-    description: "Detail satu task: deskripsi, checklist, assignee, realisasi waktu.",
+    description: "Detail satu task: deskripsi, checklist, assignee, realisasi waktu, link laporan.",
     anyOf: ["task.view"],
     schema: z.object({ taskId: z.string() }),
     run: async ({ ctx }, a) => {
       const d = await getTaskDetail(ctx, a.taskId);
-      return { id: d.task.id, code: d.task.code, title: d.task.title, description: d.task.description, status: d.task.status, priority: d.task.priority, estimatedMinutes: d.task.estimatedMinutes, dueDate: d.task.dueDate, project: d.task.project?.name, assignees: d.task.assignees.filter((x) => x.isActive).map((x) => ({ id: x.userId, name: x.user.name })), checklist: d.task.checklist.map((c) => ({ title: c.title, done: c.isDone })), actualMinutes: d.totalMinutes };
+      return { id: d.task.id, code: d.task.code, title: d.task.title, description: d.task.description, status: d.task.status, priority: d.task.priority, estimatedMinutes: d.task.estimatedMinutes, dueDate: d.task.dueDate, project: d.task.project?.name, assignees: d.task.assignees.filter((x) => x.isActive).map((x) => ({ id: x.userId, name: x.user.name })), checklist: d.task.checklist.map((c) => ({ title: c.title, done: c.isDone })), reportLinks: d.task.links.map((l) => ({ title: l.title, url: l.url })), actualMinutes: d.totalMinutes };
     },
   }),
   tool({

@@ -144,6 +144,11 @@
   /* Intensitas warna gradasi latar (persentase campuran warna di color-mix). */
   --glass-blob: 60%;
   --glass-blob-mid: 21%;
+  /* Warna cahaya latar — default = turunan preset indigo; ditimpa <style id="org-theme"> (lib/theme-colors.ts glowTokens). */
+  --glow-1: oklch(0.72 0.2 276.966);
+  --glow-2: oklch(0.72 0.2 316.966);
+  --glow-3: oklch(0.72 0.2 236.966);
+  --glow-mid: oklch(0.8 0.2 346.966);
 }
 .dark {
   --background: oklch(0.155 0.012 270);
@@ -162,10 +167,16 @@
   --glass-blob: 45%;
   /* Gradasi kuning di tengah dimatikan di mode gelap: di atas latar gelap tampak cokelat kusam. */
   --glass-blob-mid: 0%;
+  --glow-1: oklch(0.58 0.2 276.966);
+  --glow-2: oklch(0.58 0.2 316.966);
+  --glow-3: oklch(0.58 0.2 236.966);
+  --glow-mid: oklch(0.6 0.2 346.966);
 }
 
 /* Latar gradasi: lapisan fixed di belakang seluruh konten (z-index -1, tidak menangkap klik).
-   Dipakai pseudo-element, BUKAN background-attachment: fixed (yang patah/berat di Safari iOS). */
+   Dipakai pseudo-element, BUKAN background-attachment: fixed (yang patah/berat di Safari iOS).
+   Cahaya kiri-atas sengaja dihapus atas permintaan — sisa: kanan-atas, tengah, kanan-bawah, kiri-bawah.
+   SEMUA warna cahaya = token --glow-* turunan warna tema dinamis (ikut berubah saat admin ganti Warna Tema). */
 body::before {
   content: "";
   position: fixed;
@@ -173,11 +184,10 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(40rem 40rem at 12% -4%, color-mix(in oklch, var(--primary) var(--glass-blob), transparent), transparent 68%),
-    radial-gradient(34rem 34rem at 98% 8%, color-mix(in oklch, var(--chart-5) calc(var(--glass-blob) * 0.8), transparent), transparent 68%),
-    radial-gradient(38rem 38rem at 40% 62%, color-mix(in oklch, var(--chart-3) var(--glass-blob-mid), transparent), transparent 68%),
-    radial-gradient(46rem 46rem at 88% 104%, color-mix(in oklch, var(--chart-2) calc(var(--glass-blob) * 0.75), transparent), transparent 68%),
-    radial-gradient(36rem 36rem at -4% 100%, color-mix(in oklch, var(--primary) calc(var(--glass-blob) * 0.6), transparent), transparent 68%);
+    radial-gradient(34rem 34rem at 98% 8%, color-mix(in oklch, var(--glow-1) calc(var(--glass-blob) * 0.8), transparent), transparent 68%),
+    radial-gradient(38rem 38rem at 40% 62%, color-mix(in oklch, var(--glow-mid) var(--glass-blob-mid), transparent), transparent 68%),
+    radial-gradient(46rem 46rem at 88% 104%, color-mix(in oklch, var(--glow-2) calc(var(--glass-blob) * 0.75), transparent), transparent 68%),
+    radial-gradient(36rem 36rem at -4% 100%, color-mix(in oklch, var(--glow-3) calc(var(--glass-blob) * 0.6), transparent), transparent 68%);
 }
 
 /* Permukaan kaca. Selector data-slot = komponen shadcn di src/components/ui (tanpa mengubah tiap halaman). */
@@ -230,16 +240,32 @@ body::before {
     @apply font-sans;
   }
 }
-/* SweetAlert2 mengikuti tema (light/dark) */
-.swal2-popup { background: var(--popover); color: var(--popover-foreground); -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%); box-shadow: inset 0 1px 0 0 var(--glass-highlight), var(--glass-shadow); }
+/* SweetAlert2 mengikuti tema (light/dark).
+   PENTING: CSS SweetAlert2 disuntikkan via <style> saat runtime (SETELAH globals.css) dan memakai
+   `.swal2-popup{background:var(--swal2-background);color:var(--swal2-color)}` → aturan biasa kita kalah urutan.
+   Karena itu tema dipasang lewat VARIABEL --swal2-* di .swal2-container (lebih dekat dari :root milik swal,
+   jadi selalu menang tanpa !important). Tanpa ini dark mode = teks terang di atas popup putih (tidak terbaca). */
+.swal2-container {
+  --swal2-background: var(--popover);
+  --swal2-color: var(--popover-foreground);
+  --swal2-input-background: var(--background);
+  --swal2-input-border: 1px solid var(--border);
+  --swal2-input-focus-border: 1px solid var(--ring);
+  --swal2-validation-message-background: var(--muted);
+  --swal2-validation-message-color: var(--foreground);
+  --swal2-footer-border-color: var(--border);
+  --swal2-close-button-color: var(--muted-foreground);
+  --swal2-timer-progress-bar-background: color-mix(in oklch, var(--foreground) 30%, transparent);
+}
+.swal2-popup { -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%); box-shadow: inset 0 1px 0 0 var(--glass-highlight), var(--glass-shadow); }
+.swal2-input, .swal2-textarea, .swal2-select { color: var(--foreground); }
+.swal2-input::placeholder, .swal2-textarea::placeholder { color: var(--muted-foreground); }
 /* Tombol rating 1–5 di popup APPROVE (components/tasks/task-actions.tsx) — pengganti <select> native. */
 .rating-group { display: inline-flex; gap: 6px; margin-top: 8px; }
 .rating-group button { min-width: 36px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: var(--secondary); color: var(--foreground); font-size: 13px; font-weight: 500; cursor: pointer; }
 .rating-group button:hover { background: var(--accent); }
 .rating-group button[aria-checked="true"] { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
 .swal2-container.swal2-backdrop-show { background: oklch(0.2 0.02 270 / 25%); }
-.dark .swal2-title, .dark .swal2-html-container { color: var(--popover-foreground); }
-.dark .swal2-input, .dark .swal2-textarea { background: var(--background); color: var(--foreground); border-color: var(--border); }
 .swal2-container { z-index: 2000 !important; }
 /* WORKAROUND: Dialog/Sheet Radix (modal) men-set `body { pointer-events: none }`. Container SweetAlert
    ditempel ke <body> sehingga ikut mewarisi `none` → tombol konfirmasi tidak bisa diklik (bug "Versi jadwal baru").

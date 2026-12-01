@@ -25,11 +25,24 @@ export async function getRequestMeta() {
   return { ip, userAgent: h.get("user-agent") };
 }
 
+/**
+ * Flag Secure cookie sesi. SUMBER: env COOKIE_SECURE ("true"/"false"); kosong = ikut NODE_ENV (production → true).
+ * DIPAKAI: setSessionCookie; next.config.ts memakai aturan yang sama untuk header HSTS.
+ */
+export function cookieSecure() {
+  const v = process.env.COOKIE_SECURE?.trim().toLowerCase();
+  if (v === "true") return true;
+  if (v === "false") return false;
+  return process.env.NODE_ENV === "production";
+}
+
 export async function setSessionCookie(token: string) {
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
-    // secure hanya di production agar login via http://localhost tetap bisa saat development.
-    secure: process.env.NODE_ENV === "production",
+    // secure: default AKTIF di production (cookie hanya lewat HTTPS). Dapat dimatikan dengan COOKIE_SECURE=false
+    // KHUSUS untuk akses http di jaringan lokal (mis. presentasi via Wi-Fi: http://192.168.x.x:3000) — tanpa ini
+    // browser menolak cookie Secure di http dan login gagal diam-diam. JANGAN dimatikan di server publik/internet.
+    secure: cookieSecure(),
     // lax: cookie tidak ikut di POST lintas situs -> lapisan proteksi CSRF tambahan.
     sameSite: "lax",
     path: "/",

@@ -3,6 +3,7 @@ import { db } from "@/server/db";
 import { resetTestDb, standardOrg } from "../support/fixtures";
 import { addChecklistItems, createTask, getTaskDetail, setAssignees, toggleChecklistItem, updateTask } from "@/server/services/task.service";
 import { transitionTask } from "@/server/services/task-transition.service";
+import { addTaskLink, deleteTaskLink } from "@/server/services/collaboration.service";
 
 let o: Awaited<ReturnType<typeof standardOrg>>;
 
@@ -150,5 +151,45 @@ describe("Task lifecycle (integration)", () => {
     const log = await db.activityLog.findFirstOrThrow();
     await expect(db.activityLog.update({ where: { id: log.id }, data: { action: "hack" } })).rejects.toThrow();
     await expect(db.activityLog.delete({ where: { id: log.id } })).rejects.toThrow();
+  });
+});
+
+describe("Link laporan pada task (opsional sebelum SUBMIT)", () => {
+  it("assignee menambah link → tampil di detail & timeline; tanpa skema otomatis https://; SUBMIT tetap bisa TANPA link", async () => {
+    const t = await createTask(o.ctx.admin, { title: "Laporan stok mingguan", estimatedMinutes: 60, assigneeIds: [o.m1.id] });
+    // Link OPSIONAL: task tanpa link tetap bisa MULAI → SUBMIT (keputusan Boss 30 Nov 2026).
+    const t2 = await createTask(o.ctx.admin, { title: "Task tanpa link", estimatedMinutes: 30, assigneeIds: [o.m1.id] });
+    await transitionTask(o.ctx.m1, t2.id, { action: "START" });
+    await transitionTask(o.ctx.m1, t2.id, { action: "SUBMIT" });
+    expect((await db.task.findUniqueOrThrow({ where: { id: t2.id } })).status).toBe("REVIEW");
+
+    await addTaskLink(o.ctx.m1, t.id, { url: "docs.google.com/spreadsheets/d/abc", title: "Laporan stok minggu 48" });
+    const d = await getTaskDetail(o.ctx.admin, t.id);
+    expect(d.task.links.map((l) => [l.url, l.title])).toEqual([["https://docs.google.com/spreadsheets/d/abc", "Laporan stok minggu 48"]]);
+    expect(await db.activityLog.count({ where: { taskId: t.id, action: "link.added" } })).toBe(1);
+  });
+
+  it("menolak URL berbahaya/tidak valid (javascript:, data:, ftp:, kredensial di URL, terlalu panjang)", async () => {
+    const t = await createTask(o.ctx.admin, { title: "Uji URL", estimatedMinutes: 10, assigneeIds: [o.m1.id] });
+    for (const url of ["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "ftp://files.example.com/a", "https://user:pass@example.com/x", `https://example.com/${"a".repeat(2100)}`, "https://", "   "])
+      await expect(addTaskLink(o.ctx.m1, t.id, { url }), url.slice(0, 40)).rejects.toThrow();
+    expect(await db.taskLink.count({ where: { taskId: t.id } })).toBe(0);
+  });
+
+  it("izin: hanya assignee/pengelola; organisasi lain ditolak; hapus oleh pembuat (soft delete); task SELESAI terkunci", async () => {
+    const t = await createTask(o.ctx.admin, { title: "Uji izin link", estimatedMinutes: 10, assigneeIds: [o.m1.id] });
+    await expect(addTaskLink(o.ctx.m2, t.id, { url: "https://example.com/m2" })).rejects.toThrow(); // bukan assignee
+    const other = await standardOrg("linkother");
+    await expect(addTaskLink(other.ctx.admin, t.id, { url: "https://example.com/x" })).rejects.toThrow(); // IDOR lintas organisasi
+    const l = await addTaskLink(o.ctx.m1, t.id, { url: "https://example.com/report" });
+    await expect(deleteTaskLink(o.ctx.m2, l.id)).rejects.toThrow(); // bukan pembuat & bukan pengelola
+    await deleteTaskLink(o.ctx.m1, l.id);
+    expect((await db.taskLink.findUniqueOrThrow({ where: { id: l.id } })).deletedAt).not.toBeNull(); // soft delete (jejak tetap)
+    expect((await getTaskDetail(o.ctx.admin, t.id)).task.links).toHaveLength(0);
+
+    const l2 = await addTaskLink(o.ctx.admin, t.id, { url: "https://example.com/final" });
+    await db.task.update({ where: { id: t.id }, data: { status: "SELESAI" } });
+    await expect(addTaskLink(o.ctx.m1, t.id, { url: "https://example.com/late" })).rejects.toThrow("SELESAI");
+    await expect(deleteTaskLink(o.ctx.admin, l2.id)).rejects.toThrow("SELESAI");
   });
 });

@@ -15,6 +15,9 @@ import { cn } from "@/lib/utils";
 const axis = { fontSize: 11, fill: "var(--muted-foreground)" };
 const tooltipStyle = { contentStyle: { background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12, color: "var(--popover-foreground)" } };
 const shortDate = (d: string) => d.slice(5).split("-").reverse().join("/");
+// Seri dashboard dapat berupa ember harian/mingguan/bulanan: server mengirim `label` siap tampil.
+const xAxisFor = (data: { label?: string }[]) => (data[0]?.label !== undefined ? { dataKey: "label" } : { dataKey: "date", tickFormatter: shortDate });
+const tooltipLabel = (data: { label?: string }[], l: string) => (data[0]?.label !== undefined ? l : shortDate(l));
 
 export function StatusDonut({ data }: { data: { status: string; count: number }[] }) {
   const total = data.reduce((s, d) => s + d.count, 0);
@@ -47,14 +50,14 @@ export function StatusDonut({ data }: { data: { status: string; count: number }[
   );
 }
 
-export function CompletionBar({ data }: { data: { date: string; onTime: number; late: number }[] }) {
+export function CompletionBar({ data }: { data: { date: string; label?: string; onTime: number; late: number }[] }) {
   return (
     <ResponsiveContainer width="100%" height={240}>
       <BarChart data={data} margin={{ left: -20, right: 8 }}>
         <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-        <XAxis dataKey="date" tickFormatter={shortDate} tick={axis} tickLine={false} axisLine={false} minTickGap={16} />
+        <XAxis {...xAxisFor(data)} tick={axis} tickLine={false} axisLine={false} minTickGap={16} />
         <YAxis allowDecimals={false} tick={axis} tickLine={false} axisLine={false} />
-        <Tooltip {...tooltipStyle} labelFormatter={(l) => shortDate(String(l))} />
+        <Tooltip {...tooltipStyle} labelFormatter={(l) => tooltipLabel(data, String(l))} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
         <Bar dataKey="onTime" name="Tepat waktu" stackId="a" fill="var(--chart-2)" radius={[0, 0, 0, 0]} />
         <Bar dataKey="late" name="Terlambat" stackId="a" fill="var(--chart-4)" radius={[4, 4, 0, 0]} />
@@ -63,14 +66,14 @@ export function CompletionBar({ data }: { data: { date: string; onTime: number; 
   );
 }
 
-export function ProductivityLine({ data }: { data: { date: string; actualMinutes: number; estimatedMinutes: number }[] }) {
+export function ProductivityLine({ data }: { data: { date: string; label?: string; actualMinutes: number; estimatedMinutes: number }[] }) {
   return (
     <ResponsiveContainer width="100%" height={240}>
       <LineChart data={data.map((d) => ({ ...d, actualH: +(d.actualMinutes / 60).toFixed(1), estH: +(d.estimatedMinutes / 60).toFixed(1) }))} margin={{ left: -20, right: 8 }}>
         <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-        <XAxis dataKey="date" tickFormatter={shortDate} tick={axis} tickLine={false} axisLine={false} minTickGap={16} />
+        <XAxis {...xAxisFor(data)} tick={axis} tickLine={false} axisLine={false} minTickGap={16} />
         <YAxis tick={axis} tickLine={false} axisLine={false} unit="j" />
-        <Tooltip {...tooltipStyle} labelFormatter={(l) => shortDate(String(l))} />
+        <Tooltip {...tooltipStyle} labelFormatter={(l) => tooltipLabel(data, String(l))} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
         <Line type="monotone" dataKey="estH" name="Estimasi (jam)" stroke="var(--chart-3)" strokeWidth={2} dot={false} />
         <Line type="monotone" dataKey="actualH" name="Realisasi (jam)" stroke="var(--chart-1)" strokeWidth={2} dot={false} />

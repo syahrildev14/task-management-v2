@@ -11,14 +11,14 @@
  */
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { CalendarClock, Download, Eye, FileText, Loader2, Pencil, Plus, Send, Trash2, Upload, UserPlus } from "lucide-react";
+import { CalendarClock, Download, ExternalLink, Eye, FileText, Link2, Loader2, Pencil, Plus, Send, Trash2, Upload, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel, FieldDescription } from "@/components/ui/field";
-import { addChecklistAction, toggleChecklistAction, updateChecklistAction, deleteChecklistAction, setAssigneesAction, addCommentAction, editCommentAction, deleteCommentAction, deleteAttachmentAction, deleteTaskAction } from "@/actions/task";
+import { addChecklistAction, toggleChecklistAction, updateChecklistAction, deleteChecklistAction, setAssigneesAction, addCommentAction, editCommentAction, deleteCommentAction, deleteAttachmentAction, deleteTaskAction, addTaskLinkAction, deleteTaskLinkAction } from "@/actions/task";
 import { requestExtensionAction } from "@/actions/management";
 import { alertError, confirmAction, promptReason, runWithFeedback, toastSuccess } from "@/lib/swal";
 import { datetimeLocalWib, formatDateTime, initials, relativeTime, wibLocalToIso } from "@/lib/format";
@@ -242,6 +242,60 @@ export function AttachmentsPanel({ taskId, items, canUpload, canManage, currentU
           <Button size="sm" variant="outline" className="w-fit" disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />} Unggah file</Button>
           <p className="text-[11px] text-muted-foreground">Maks {process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 10} MB · gambar, PDF, dokumen Office, CSV, TXT, ZIP.</p>
         </>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------ Link laporan ------------------------------
+type L = { id: string; url: string; title: string | null; createdById: string; createdAt: string };
+
+/** Nama domain untuk ditampilkan (mis. "docs.google.com"). URL sudah divalidasi http(s) di server. */
+function hostOf(url: string) {
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
+}
+
+/**
+ * Link laporan/bukti kerja (Google Drive, Docs, Sheets, dll). OPSIONAL — tidak memblokir SUBMIT.
+ * KEAMANAN: href hanya berasal dari URL http(s) tervalidasi server; dibuka di tab baru tanpa referrer/opener.
+ */
+export function LinksPanel({ taskId, items, canAdd, canManage, currentUserId }: { taskId: string; items: L[]; canAdd: boolean; canManage: boolean; currentUserId: string }) {
+  const [url, setUrl] = useState("");
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    if (!url.trim()) return;
+    setBusy(true);
+    const ok = await runWithFeedback(() => addTaskLinkAction(taskId, { url, title }));
+    setBusy(false);
+    if (ok) { setUrl(""); setTitle(""); }
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {items.length === 0 && <p className="text-xs text-muted-foreground">Belum ada link laporan.</p>}
+      {items.map((l) => (
+        <div key={l.id} className="flex items-center gap-2 rounded-md border px-2 py-1.5">
+          <Link2 className="size-4 shrink-0 text-primary" />
+          <a href={l.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 hover:underline" title={l.url}>
+            <div className="truncate text-sm font-medium">{l.title || hostOf(l.url)}</div>
+            <div className="truncate text-[11px] text-muted-foreground">{hostOf(l.url)} · {relativeTime(l.createdAt)}</div>
+          </a>
+          <Button variant="ghost" size="icon-xs" asChild title="Buka di tab baru"><a href={l.url} target="_blank" rel="noopener noreferrer"><ExternalLink className="size-3.5" /></a></Button>
+          {canAdd && (l.createdById === currentUserId || canManage) && (
+            <Button variant="ghost" size="icon-xs" title="Hapus" onClick={async () => { if (await confirmAction({ title: "Hapus link?", text: l.title || l.url, danger: true, confirmText: "Hapus" })) await runWithFeedback(() => deleteTaskLinkAction(l.id)); }}><Trash2 className="size-3.5" /></Button>
+          )}
+        </div>
+      ))}
+      {canAdd && (
+        <form onSubmit={add} className="mt-1 flex flex-col gap-1.5">
+          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://drive.google.com/…" inputMode="url" aria-label="URL laporan" maxLength={2048} />
+          <div className="flex gap-1.5">
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Judul (opsional), mis. Laporan stok minggu 48" aria-label="Judul link" maxLength={200} />
+            <Button type="submit" size="sm" variant="outline" disabled={busy || !url.trim()}>{busy ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />} Tambah</Button>
+          </div>
+          <p className="text-[11px] text-muted-foreground">Opsional — lampirkan link laporan (Google Drive/Docs/Sheets, dll) sebelum SUBMIT agar reviewer mudah memeriksa. Pastikan akses link dapat dibuka reviewer.</p>
+        </form>
       )}
     </div>
   );

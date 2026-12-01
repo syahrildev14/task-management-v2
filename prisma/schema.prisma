@@ -362,6 +362,7 @@ model Task {
   timeSegments       TaskTimeSegment[]
   comments           TaskComment[]
   attachments        TaskAttachment[]
+  links              TaskLink[]
   tags               TaskTagRelation[]
   dependencies       TaskDependency[]       @relation("TaskDependsOn")
   dependents         TaskDependency[]       @relation("TaskDependent")
@@ -517,6 +518,26 @@ model TaskAttachment {
 
   @@index([taskId])
   @@map("task_attachments")
+}
+
+/// Link laporan/bukti kerja (Google Drive/Docs/Sheets, Figma, repo, dll) yang ditambahkan assignee sebelum SUBMIT.
+/// OPSIONAL — tidak memblokir submit (keputusan Boss 30 Nov 2026). Soft delete seperti lampiran (jejak audit).
+model TaskLink {
+  id             String    @id @default(cuid())
+  organizationId String
+  taskId         String
+  createdById    String
+  // Hanya http(s) — divalidasi di collaboration.service (cegah javascript:/data: URL). 2048 = batas praktis URL browser.
+  url            String    @db.VarChar(2048)
+  title          String?   @db.VarChar(200)
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@index([organizationId])
+  @@map("task_links")
 }
 
 model TaskDependency {

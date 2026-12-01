@@ -14,44 +14,83 @@ import { computeWorkloads } from "@/server/services/workload.service";
 import { getOrgCalculator } from "@/server/services/schedule.service";
 import { addDaysKey, localDateKey, localTimeToUtc } from "@/server/domain/business-hours";
 import { taskVisibilityWhere } from "@/server/services/access";
+import { bucketKey, bucketLabel, parseDashboardFilter, previousRange, type DashboardFilter } from "@/lib/dashboard-filter";
 
 const OPEN = ["TODO", "DIKERJAKAN_AKTIF", "DIKERJAKAN_JEDA"] as const;
 
-export async function adminDashboard(ctx: AuthContext, days = 30) {
+/**
+ * Dashboard admin. Filter (lib/dashboard-filter.ts):
+ *  - PERIODE (from–to, tanggal lokal org) → grafik penyelesaian/produktivitas, on-time rate, performa member,
+ *    kartu "dibuat/selesai pada periode" (+ pembanding periode sebelumnya), aktivitas terbaru.
+ *  - PROJECT / MEMBER / PRIORITAS → seluruh angka task (termasuk kondisi saat ini & overdue).
+ *  - Kapasitas/heatmap workload = 10 hari KE DEPAN (bukan periode lampau); hanya ikut filter member.
+ */
+export async function adminDashboard(ctx: AuthContext, filter?: DashboardFilter) {
   requirePermission(ctx, "dashboard.viewAll");
   const orgId = ctx.orgId;
   const now = new Date();
   const calc = await getOrgCalculator(orgId);
   const tz = calc.timezone;
-  const since = new Date(now.getTime() - days * 86400000);
-  const base = { organizationId: orgId, deletedAt: null };
+  const f = filter ?? parseDashboardFilter({}, localDateKey(now, tz));
+  const since = localTimeToUtc(f.fromKey, "00:00", tz);
+  const until = localTimeToUtc(addDaysKey(f.toKey, 1), "00:00", tz);
+  const [pFrom, pTo] = previousRange(f);
+  const prevSince = localTimeToUtc(pFrom, "00:00", tz);
+  const prevUntil = localTimeToUtc(addDaysKey(pTo, 1), "00:00", tz);
 
-  const [activeUsers, projects, byStatus, overdue, completed, kpiRows, recent, projectRows, workloads] = await Promise.all([
+  const base = { organizationId: orgId, deletedAt: null };
+  // Lingkup task: snapshot memakai assignee AKTIF; data historis (selesai/dibuat) memakai assignee kapan pun.
+  const dims = { ...(f.projectId && { projectId: f.projectId }), ...(f.priority && { priority: f.priority }) };
+  const scopeNow = { ...base, ...dims, ...(f.userId && { assignees: { some: { userId: f.userId, isActive: true } } }) };
+  const scopeHist = { ...base, ...dims, ...(f.userId && { assignees: { some: { userId: f.userId } } }) };
+  const kpiWhere = (gte: Date, lt: Date) => ({
+    organizationId: orgId,
+    approvedAt: { gte, lt },
+    ...(f.userId && { userId: f.userId }),
+    ...((f.projectId || f.priority) && { task: dims }),
+  });
+
+  const [activeUsers, projects, byStatus, overdue, completed, kpiRows, recent, projectRows, allWorkloads, createdInPeriod, prevCompleted, prevKpi] = await Promise.all([
     db.user.count({ where: { organizationId: orgId, isActive: true, deletedAt: null } }),
     db.project.count({ where: { organizationId: orgId, deletedAt: null, status: { not: "ARCHIVED" } } }),
-    db.task.groupBy({ by: ["status"], where: base, _count: { _all: true } }),
-    db.task.findMany({ where: { ...base, status: { in: [...OPEN] }, dueDate: { lt: now } }, select: { id: true, dueDate: true, priority: true } }),
-    db.task.findMany({ where: { ...base, status: "SELESAI", approvedAt: { gte: since } }, select: { approvedAt: true, createdAt: true, estimatedMinutes: true, actualMinutes: true } }),
-    db.taskKpiResult.findMany({ where: { organizationId: orgId, approvedAt: { gte: since } }, select: { onTime: true, userId: true, points: true, score: true, approvedAt: true } }),
-    db.activityLog.findMany({ where: { organizationId: orgId }, orderBy: { createdAt: "desc" }, take: 12 }),
-    db.project.findMany({ where: { organizationId: orgId, deletedAt: null, status: { in: ["ACTIVE", "PLANNING", "ON_HOLD"] } }, select: { id: true, name: true, color: true }, take: 12 }),
+    db.task.groupBy({ by: ["status"], where: scopeNow, _count: { _all: true } }),
+    db.task.findMany({ where: { ...scopeNow, status: { in: [...OPEN] }, dueDate: { lt: now } }, select: { id: true, dueDate: true, priority: true } }),
+    db.task.findMany({ where: { ...scopeHist, status: "SELESAI", approvedAt: { gte: since, lt: until } }, select: { approvedAt: true, createdAt: true, estimatedMinutes: true, actualMinutes: true } }),
+    db.taskKpiResult.findMany({ where: kpiWhere(since, until), select: { onTime: true, userId: true, points: true, score: true, approvedAt: true } }),
+    db.activityLog.findMany({
+      where: { organizationId: orgId, createdAt: { gte: since, lt: until }, ...(f.projectId && { projectId: f.projectId }), ...(f.userId && { actorId: f.userId }) },
+      orderBy: { createdAt: "desc" },
+      take: 12,
+    }),
+    db.project.findMany({
+      where: { organizationId: orgId, deletedAt: null, ...(f.projectId ? { id: f.projectId } : { status: { in: ["ACTIVE", "PLANNING", "ON_HOLD"] } }) },
+      select: { id: true, name: true, color: true },
+      take: 12,
+    }),
     computeWorkloads(orgId, { horizonDays: 10, now }),
+    db.task.count({ where: { ...scopeHist, createdAt: { gte: since, lt: until } } }),
+    db.task.count({ where: { ...scopeHist, status: "SELESAI", approvedAt: { gte: prevSince, lt: prevUntil } } }),
+    db.taskKpiResult.findMany({ where: kpiWhere(prevSince, prevUntil), select: { onTime: true } }),
   ]);
+  const workloads = f.userId ? allWorkloads.filter((w) => w.userId === f.userId) : allWorkloads;
 
   const statusCount = Object.fromEntries(byStatus.map((b) => [b.status, b._count._all])) as Record<string, number>;
   const totalTasks = byStatus.reduce((s, b) => s + b._count._all, 0);
 
-  // Seri harian penyelesaian & produktivitas (menit realisasi) — tanggal lokal organisasi.
-  const startKey = localDateKey(since, tz);
-  const keys: string[] = [];
-  for (let k = startKey; k <= localDateKey(now, tz); k = addDaysKey(k, 1)) keys.push(k);
-  const daily = new Map(keys.map((k) => [k, { date: k, completed: 0, actualMinutes: 0, estimatedMinutes: 0, onTime: 0, late: 0 }]));
+  // Seri penyelesaian & produktivitas per ember (harian / mingguan / bulanan) — tanggal lokal organisasi.
+  const g = f.granularity;
+  type Point = { date: string; label: string; completed: number; actualMinutes: number; estimatedMinutes: number; onTime: number; late: number };
+  const daily = new Map<string, Point>();
+  for (let k = f.fromKey; k <= f.toKey; k = addDaysKey(k, 1)) {
+    const bk = bucketKey(k, g);
+    if (!daily.has(bk)) daily.set(bk, { date: bk, label: bucketLabel(bk, g), completed: 0, actualMinutes: 0, estimatedMinutes: 0, onTime: 0, late: 0 });
+  }
   for (const c of completed) {
-    const d = daily.get(localDateKey(c.approvedAt!, tz));
+    const d = daily.get(bucketKey(localDateKey(c.approvedAt!, tz), g));
     if (d) { d.completed++; d.actualMinutes += c.actualMinutes ?? 0; d.estimatedMinutes += c.estimatedMinutes; }
   }
   for (const k of kpiRows) {
-    const d = daily.get(localDateKey(k.approvedAt, tz));
+    const d = daily.get(bucketKey(localDateKey(k.approvedAt, tz), g));
     if (d) { if (k.onTime) d.onTime++; else d.late++; }
   }
 
@@ -62,8 +101,8 @@ export async function adminDashboard(ctx: AuthContext, days = 30) {
     if (ageD < 1) buckets["< 1 hari"]++; else if (ageD < 3) buckets["1–3 hari"]++; else if (ageD < 7) buckets["3–7 hari"]++; else buckets["> 7 hari"]++;
   }
 
-  // Progres project (1 query groupBy).
-  const pg = await db.task.groupBy({ by: ["projectId", "status"], where: { ...base, projectId: { in: projectRows.map((p) => p.id) } }, _count: { _all: true } });
+  // Progres project (1 query groupBy) — ikut filter member/prioritas.
+  const pg = await db.task.groupBy({ by: ["projectId", "status"], where: { ...scopeNow, projectId: { in: projectRows.map((p) => p.id) } }, _count: { _all: true } });
   const projectProgress = projectRows.map((p) => {
     const rows = pg.filter((r) => r.projectId === p.id);
     const total = rows.reduce((s, r) => s + r._count._all, 0);
@@ -71,7 +110,7 @@ export async function adminDashboard(ctx: AuthContext, days = 30) {
     return { ...p, total, done, progress: total ? Math.round((done / total) * 100) : 0 };
   });
 
-  const userNames = new Map(workloads.map((w) => [w.userId, w.name]));
+  const userNames = new Map(allWorkloads.map((w) => [w.userId, w.name]));
   const perf = new Map<string, { name: string; completed: number; onTime: number; points: number }>();
   for (const k of kpiRows) {
     const p = perf.get(k.userId) ?? { name: userNames.get(k.userId) ?? "?", completed: 0, onTime: 0, points: 0 };
@@ -81,10 +120,15 @@ export async function adminDashboard(ctx: AuthContext, days = 30) {
 
   const teamCap = workloads.reduce((s, w) => s + w.workload.totalCapacity, 0);
   const teamLoad = workloads.reduce((s, w) => s + w.workload.totalLoad, 0);
+  // Kapasitas & beban HARI INI (hari pertama horizon workload = hari ini, tanggal lokal org).
+  const todayCap = workloads.reduce((s, w) => s + (w.workload.days[0]?.capacity ?? 0), 0);
+  const todayLoad = workloads.reduce((s, w) => s + (w.workload.days[0]?.load ?? 0), 0);
   const actorIds = [...new Set(recent.map((r) => r.actorId).filter(Boolean))] as string[];
   const actorNames = new Map((await db.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  const rate = (rows: { onTime: boolean }[]) => (rows.length ? rows.filter((k) => k.onTime).length / rows.length : null);
 
   return {
+    filter: f,
     cards: {
       activeUsers, projects, totalTasks,
       done: statusCount.SELESAI ?? 0,
@@ -93,8 +137,15 @@ export async function adminDashboard(ctx: AuthContext, days = 30) {
       todo: statusCount.TODO ?? 0,
       overdue: overdue.length,
       teamCapacity: teamCap, teamLoad, utilization: teamCap ? teamLoad / teamCap : 0,
+      todayCapacity: todayCap, todayLoad, todayUtilization: todayCap ? todayLoad / todayCap : 0,
       completionRate: totalTasks ? (statusCount.SELESAI ?? 0) / totalTasks : 0,
-      onTimeRate: kpiRows.length ? kpiRows.filter((k) => k.onTime).length / kpiRows.length : 0,
+      onTimeRate: rate(kpiRows) ?? 0,
+      hasOnTimeData: kpiRows.length > 0,
+      // Periode terpilih vs periode sebelumnya (panjang sama).
+      createdInPeriod,
+      completedInPeriod: completed.length,
+      prevCompleted,
+      prevOnTimeRate: rate(prevKpi),
     },
     statusDistribution: ["TODO", "DIKERJAKAN_AKTIF", "DIKERJAKAN_JEDA", "REVIEW", "SELESAI"].map((s) => ({ status: s, count: statusCount[s] ?? 0 })),
     daily: [...daily.values()],

@@ -6,13 +6,14 @@ import { setUserActive } from "@/server/services/user.service";
 import { createTask, getTaskDetail, listTasks } from "@/server/services/task.service";
 import { teamWorkload, recommendAssignees, myWorkload } from "@/server/services/workload.service";
 import { adminDashboard } from "@/server/services/dashboard.service";
-import { saveTemplate, runTemplate } from "@/server/services/automation.service";
+import { deleteTemplates, listTemplates, pageTemplates, saveTemplate, runTemplate, setTemplatesActive } from "@/server/services/automation.service";
 import { createHoliday, addScheduleVersion, getOrgCalculator } from "@/server/services/schedule.service";
 import { getAppearance, updateAppearance } from "@/server/services/settings.service";
 import { notify } from "@/server/services/notification.service";
 import { processPushQueue } from "@/server/services/push.service";
 import { decideExtension, requestExtension } from "@/server/services/request.service";
-import { localTimeToUtc } from "@/server/domain/business-hours";
+import { localDateKey, localTimeToUtc } from "@/server/domain/business-hours";
+import { parseDashboardFilter } from "@/lib/dashboard-filter";
 import sharp from "sharp";
 import { getBranding, getPublicOrgId, processLogo, readLogo, resetLogo, updateAppName, uploadLogo } from "@/server/services/branding.service";
 
@@ -259,5 +260,122 @@ describe("Identitas sistem: olah logo & nama sistem", () => {
     await resetLogo(s.ctx.admin);
     expect((await getBranding(s.org.id)).appName).toBe("Garuda Task"); // logo & nama disimpan bersama tanpa saling menghapus
     expect(await db.activityLog.count({ where: { organizationId: s.org.id, action: "settings.app_name_updated" } })).toBe(1);
+  });
+});
+
+describe("Dashboard admin — filter periode, project, member, prioritas", () => {
+  it("filter mempersempit angka task; data organisasi lain tidak ikut; URL liar diabaikan aman", async () => {
+    const s = await standardOrg("dashf");
+    const p = await db.project.create({ data: { organizationId: s.org.id, code: "DF1", name: "Proyek Filter", ownerId: s.admin.id } });
+    await createTask(s.ctx.admin, { title: "A urgent m1 di project", assigneeIds: [s.m1.id], priority: "URGENT", projectId: p.id });
+    await createTask(s.ctx.admin, { title: "B normal m2", assigneeIds: [s.m2.id] });
+    await createTask(s.ctx.admin, { title: "C low m1", assigneeIds: [s.m1.id], priority: "LOW" });
+    const today = localDateKey(new Date(), (await getOrgCalculator(s.org.id)).timezone);
+    const run = (sp: Record<string, string>) => adminDashboard(s.ctx.admin, parseDashboardFilter(sp, today));
+
+    const all = await run({ p: "today" });
+    expect(all.cards.totalTasks).toBe(3);
+    expect(all.cards.createdInPeriod).toBe(3);
+    expect((await run({ p: "today", project: p.id })).cards.totalTasks).toBe(1);
+    expect((await run({ p: "today", user: s.m1.id })).cards.totalTasks).toBe(2);
+    expect((await run({ p: "today", user: s.m1.id, priority: "urgent" })).cards.totalTasks).toBe(1);
+    // Periode kemarin: task yang dibuat hari ini tidak dihitung sebagai "dibuat pada periode".
+    const y = await run({ p: "yesterday" });
+    expect(y.cards.createdInPeriod).toBe(0);
+    expect(y.cards.totalTasks).toBe(3); // kondisi saat ini tidak terpengaruh periode
+    expect(y.daily).toHaveLength(1);
+    // Filter project milik organisasi lain → tidak membocorkan apa pun (0 task).
+    const foreign = await db.project.create({ data: { organizationId: other.org.id, code: "XO", name: "Asing", ownerId: other.admin.id } });
+    expect((await run({ project: foreign.id })).cards.totalTasks).toBe(0);
+    // Nilai URL tidak valid → default (30 hari, tanpa filter).
+    const junk = await run({ p: "drop table", project: "'; --", priority: "SUPER", from: "2026-99-99" });
+    expect(junk.filter.preset).toBe("30d");
+    expect(junk.filter.projectId).toBeNull();
+    expect(junk.filter.priority).toBeNull();
+    expect(junk.cards.totalTasks).toBe(3);
+    // 12 bulan → grafik bulanan (± 13 ember), bukan 365 batang harian.
+    const year = await run({ p: "12m" });
+    expect(year.filter.granularity).toBe("month");
+    expect(year.daily.length).toBeLessThanOrEqual(13);
+  });
+});
+
+describe("Automation — cari & filter template", () => {
+  it("cari nama/judul/deskripsi, filter status/strategi/frekuensi/prioritas/assignee; nilai liar diabaikan; org lain tidak ikut", async () => {
+    const s = await standardOrg("tplf");
+    const a = await saveTemplate(s.ctx.admin, null, { name: "Backup Server", title: "Backup harian", description: "cek NAS gudang", strategy: "TIME_BASED", frequency: "DAILY", startDate: "2031-05-01", priority: "HIGH", assigneeIds: [s.m1.id] });
+    const b = await saveTemplate(s.ctx.admin, null, { name: "Laporan Mingguan", title: "Rekap stok", strategy: "TIME_BASED", frequency: "WEEKLY", startDate: "2031-05-01", assigneeIds: [s.m2.id], isActive: false });
+    const c = await saveTemplate(s.ctx.admin, null, { name: "Opname", title: "Stock opname", strategy: "CALENDAR_ANCHORED", frequency: "MONTHLY", monthDays: [1], startDate: "2031-05-01" });
+    await saveTemplate(other.ctx.admin, null, { name: "Backup Server org lain", title: "Backup", strategy: "TIME_BASED", frequency: "DAILY", startDate: "2031-05-01" });
+    const ids = async (f: Record<string, string>) => (await listTemplates(s.ctx.admin, f)).map((t) => t.id).sort();
+
+    expect(await ids({})).toEqual([a, b, c].sort());
+    expect(await ids({ q: "backup" })).toEqual([a]); // nama, case-insensitive, org lain tidak ikut
+    expect(await ids({ q: "STOK" })).toEqual([b]); // judul task
+    expect(await ids({ q: "nas gudang" })).toEqual([a]); // deskripsi
+    expect(await ids({ status: "inactive" })).toEqual([b]);
+    expect(await ids({ status: "active", frequency: "DAILY" })).toEqual([a]);
+    expect(await ids({ strategy: "CALENDAR_ANCHORED" })).toEqual([c]);
+    expect(await ids({ priority: "HIGH" })).toEqual([a]);
+    expect(await ids({ assigneeId: s.m2.id })).toEqual([b]);
+    expect(await ids({ q: "%" })).toEqual([]); // wildcard SQL tidak bocor jadi "semua"
+    expect(await ids({ q: "_" })).toEqual([]);
+    const d = await saveTemplate(s.ctx.admin, null, { name: "Promo 50% kode_A", title: "Promo", strategy: "TIME_BASED", frequency: "DAILY", startDate: "2031-05-01" });
+    expect(await ids({ q: "50%" })).toEqual([d]); // % literal tetap bisa dicari
+    expect(await ids({ q: "kode_a" })).toEqual([d]);
+    // Pencarian task (halaman Semua Task) juga aman dari wildcard.
+    await createTask(s.ctx.admin, { title: "Task biasa", assigneeIds: [s.m1.id] });
+    expect((await listTasks(s.ctx.admin, { q: "%" })).items).toHaveLength(0);
+    expect((await listTasks(s.ctx.admin, { q: "biasa" })).items).toHaveLength(1);
+    // Nilai liar → filter diabaikan (tidak error, tidak injeksi).
+    expect(await ids({ status: "drop", strategy: "x", priority: "SUPER", projectId: "' OR 1=1 --" })).toEqual([a, b, c, d].sort());
+    await expect(listTemplates(s.ctx.m1, {})).rejects.toThrow(/izin/);
+  });
+});
+
+describe("Automation — paginasi, urutan & aksi massal", () => {
+  it("paginasi + urutan + ringkasan; halaman di luar jangkauan → halaman terakhir", async () => {
+    const s = await standardOrg("tplp");
+    for (const n of ["Charlie", "Alpha", "Bravo"]) await saveTemplate(s.ctx.admin, null, { name: `T ${n}`, title: n, strategy: "TIME_BASED", frequency: "DAILY", startDate: "2031-06-01", isActive: n !== "Bravo" });
+    const p1 = await pageTemplates(s.ctx.admin, { sort: "name", pageSize: "25" });
+    expect(p1.items.map((t) => t.name)).toEqual(["T Alpha", "T Bravo", "T Charlie"]);
+    expect(p1.summary).toEqual({ total: 3, active: 2, inactive: 1 });
+    // pageSize di luar daftar (25/50/100) → 25; page liar → 1; page terlalu besar → halaman terakhir.
+    const junk = await pageTemplates(s.ctx.admin, { page: "abc", pageSize: "100000", sort: "DROP" });
+    expect([junk.page, junk.pageSize, junk.sort]).toEqual([1, 25, "newest"]);
+    expect((await pageTemplates(s.ctx.admin, { page: "99" })).page).toBe(1);
+    expect((await pageTemplates(s.ctx.admin, { status: "inactive" })).total).toBe(1);
+  });
+
+  it("aktif/nonaktif massal: hanya org sendiri, hanya yang berubah diaudit; via filter; hapus massal aman", async () => {
+    const s = await standardOrg("tplb");
+    const mk = (name: string, extra: Record<string, unknown> = {}) => saveTemplate(s.ctx.admin, null, { name, title: name, strategy: "TIME_BASED", frequency: "DAILY", startDate: "2031-06-01", ...extra });
+    const a = await mk("Gudang A"), b = await mk("Gudang B"), c = await mk("Kantor C", { isActive: false });
+    const foreign = await saveTemplate(other.ctx.admin, null, { name: "Asing", title: "Asing", strategy: "TIME_BASED", frequency: "DAILY", startDate: "2031-06-01" });
+
+    // id org lain diabaikan diam-diam (tidak ikut berubah).
+    const r1 = await setTemplatesActive(s.ctx.admin, { ids: [a, b, c, foreign] }, false);
+    expect(r1).toEqual({ matched: 3, changed: 2 });
+    expect((await db.taskTemplate.findUniqueOrThrow({ where: { id: foreign } })).isActive).toBe(true);
+    expect(await db.activityLog.count({ where: { organizationId: s.org.id, action: "template.deactivated" } })).toBe(2);
+
+    // "Pilih semua hasil filter" → aktifkan semua yang cocok q=gudang.
+    const r2 = await setTemplatesActive(s.ctx.admin, { filter: { q: "gudang" } }, true);
+    expect(r2).toEqual({ matched: 2, changed: 2 });
+    expect((await db.taskTemplate.findUniqueOrThrow({ where: { id: c } })).isActive).toBe(false);
+
+    // Hapus massal: template yang sudah punya task hanya dinonaktifkan.
+    await runTemplate(a, localTimeToUtc("2031-06-02", "09:00", "Asia/Jakarta"));
+    expect(await db.task.count({ where: { templateId: a } })).toBeGreaterThan(0);
+    const r3 = await deleteTemplates(s.ctx.admin, { ids: [a, b] });
+    expect(r3).toEqual({ deleted: 1, deactivated: 1 });
+    expect(await db.taskTemplate.findUnique({ where: { id: b } })).toBeNull();
+    expect((await db.taskTemplate.findUniqueOrThrow({ where: { id: a } })).isActive).toBe(false);
+
+    // Validasi & izin.
+    await expect(setTemplatesActive(s.ctx.admin, { ids: [] }, true)).rejects.toThrow();
+    await expect(setTemplatesActive(s.ctx.admin, { ids: ["x' OR 1=1"] }, true)).rejects.toThrow();
+    await expect(setTemplatesActive(s.ctx.m1, { ids: [c] }, true)).rejects.toThrow(/izin/);
+    await expect(deleteTemplates(s.ctx.m1, { filter: {} })).rejects.toThrow(/izin/);
   });
 });

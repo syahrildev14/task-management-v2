@@ -2,7 +2,8 @@
  * ==========================================================
  * MODUL       : src/server/services/collaboration.service.ts
  * KLASIFIKASI : DOMAIN
- * TUJUAN      : Komentar (dengan mention), lampiran (metadata DB + file di STORAGE_DIR), timeline aktivitas task.
+ * TUJUAN      : Komentar (dengan mention), lampiran (metadata DB + file di STORAGE_DIR), link laporan (URL),
+ *               timeline aktivitas task.
  * DIPANGGIL   : src/actions/task.ts, /api/attachments/*, halaman detail task
  * MEMANGGIL   : db, access.ts, audit, notification.service, node:fs
  * RISIKO      : Upload tanpa validasi = file berbahaya tersimpan; path traversal saat download (dicegah:
@@ -10,6 +11,7 @@
  * ==========================================================
  */
 import "server-only";
+import { z } from "zod";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -163,6 +165,63 @@ export async function deleteAttachment(ctx: AuthContext, attachmentId: string) {
   await db.$transaction(async (tx) => {
     await tx.taskAttachment.update({ where: { id: attachmentId }, data: { deletedAt: new Date() } });
     await writeAudit(tx, ctx, { action: "attachment.deleted", entityType: "attachment", entityId: attachmentId, taskId: a.taskId, oldValue: { name: a.originalName } });
+  });
+}
+
+// ------------------------------ Link laporan ------------------------------
+// ATURAN (keputusan Boss 30 Nov 2026): link laporan OPSIONAL — membantu reviewer, TIDAK memblokir SUBMIT.
+
+// Batas jumlah link per task: cukup untuk beberapa dokumen laporan, mencegah spam/penyalahgunaan.
+const MAX_LINKS_PER_TASK = 20;
+
+/**
+ * Validasi URL link laporan.
+ * GUARD keamanan: hanya http/https. URL "javascript:", "data:", "file:" dll ditolak — bila lolos, link
+ * tersebut dapat mengeksekusi skrip saat diklik reviewer (XSS tersimpan).
+ */
+export const taskLinkSchema = z.object({
+  url: z
+    .string()
+    .trim()
+    .min(1, "URL wajib diisi")
+    .max(2048, "URL terlalu panjang")
+    .transform((v) => (/^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `https://${v}`)) // "drive.google.com/..." → https://
+    .refine((v) => {
+      try {
+        const u = new URL(v);
+        return (u.protocol === "https:" || u.protocol === "http:") && !!u.hostname && !u.username && !u.password;
+      } catch {
+        return false;
+      }
+    }, "URL harus diawali http:// atau https:// dan valid"),
+  title: z.string().trim().max(200, "Judul maksimal 200 karakter").optional().transform((v) => v || null),
+});
+
+/** Tambah link laporan: assignee aktif atau task.manage, task belum SELESAI (sama dengan aturan lampiran). */
+export async function addTaskLink(ctx: AuthContext, taskId: string, raw: z.input<typeof taskLinkSchema>) {
+  const input = taskLinkSchema.parse(raw);
+  const task = await getVisibleTaskOrThrow(ctx, taskId);
+  const isAssignee = !!(await db.taskAssignee.findFirst({ where: { taskId, userId: ctx.userId, isActive: true } }));
+  if (!isAssignee && !ctx.permissions.has("task.manage")) throw forbidden("Hanya assignee atau pengelola task yang dapat menambah link laporan.");
+  if (task.status === "SELESAI") throw forbidden("Task SELESAI tidak dapat ditambah link.");
+  if ((await db.taskLink.count({ where: { taskId, deletedAt: null } })) >= MAX_LINKS_PER_TASK) throw validation(`Maksimal ${MAX_LINKS_PER_TASK} link per task.`);
+  return db.$transaction(async (tx) => {
+    const l = await tx.taskLink.create({ data: { organizationId: ctx.orgId, taskId, createdById: ctx.userId, url: input.url, title: input.title } });
+    await writeAudit(tx, ctx, { action: "link.added", entityType: "task_link", entityId: l.id, taskId, projectId: task.projectId, newValue: { url: l.url, title: l.title } });
+    return l;
+  });
+}
+
+/** Soft delete link: pembuat link sendiri atau task.manage; task belum SELESAI. */
+export async function deleteTaskLink(ctx: AuthContext, linkId: string) {
+  const l = await db.taskLink.findFirst({ where: { id: linkId, organizationId: ctx.orgId, deletedAt: null } });
+  if (!l) throw notFound();
+  const task = await getVisibleTaskOrThrow(ctx, l.taskId);
+  if (l.createdById !== ctx.userId && !ctx.permissions.has("task.manage")) throw forbidden();
+  if (task.status === "SELESAI") throw forbidden("Link pada task SELESAI tidak dapat dihapus.");
+  await db.$transaction(async (tx) => {
+    await tx.taskLink.update({ where: { id: linkId }, data: { deletedAt: new Date() } });
+    await writeAudit(tx, ctx, { action: "link.deleted", entityType: "task_link", entityId: linkId, taskId: l.taskId, oldValue: { url: l.url, title: l.title } });
   });
 }
 

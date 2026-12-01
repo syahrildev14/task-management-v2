@@ -20,7 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { OverdueBadge, PriorityBadge, ProjectDot, RequestBadge, StatusBadge } from "@/components/common";
 import { WorkActionButtons, ReviewButtons, AdminStatusButtons } from "@/components/tasks/task-actions";
-import { AssigneeManager, AttachmentsPanel, ChecklistPanel, CommentsPanel, DeleteTaskButton, ExtensionButton, LiveTimer } from "@/components/tasks/task-detail-parts";
+import { AssigneeManager, AttachmentsPanel, ChecklistPanel, LinksPanel, CommentsPanel, DeleteTaskButton, ExtensionButton, LiveTimer } from "@/components/tasks/task-detail-parts";
 import { formatDateTime, formatMinutes, relativeTime } from "@/lib/format";
 import { describeActivity } from "@/lib/activity-labels";
 
@@ -176,6 +176,14 @@ export default async function TaskDetailPage({ params }: PageProps<"/tasks/[id]"
                 );
               })}
               {active.length > 1 && <p className="text-[11px] text-muted-foreground">Multi-assignee: estimasi perencanaan {formatMinutes(t.estimatedMinutes / active.length)} per orang; poin KPI penuh per assignee.</p>}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>Link Laporan</CardTitle></CardHeader>
+            <CardContent>
+              {/* Izin sama dengan lampiran: assignee aktif atau task.manage, dan task belum SELESAI. */}
+              <LinksPanel taskId={t.id} items={serialize(t.links) as never} canAdd={(isAssignee || ctx.permissions.has("task.manage")) && t.status !== "SELESAI"} canManage={ctx.permissions.has("task.manage")} currentUserId={ctx.userId} />
             </CardContent>
           </Card>
 

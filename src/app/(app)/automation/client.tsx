@@ -1,7 +1,7 @@
 "use client";
-/** MODUL : src/app/(app)/automation/client.tsx — form template berulang + aksi (ubah, jalankan, hapus). */
+/** MODUL : src/app/(app)/automation/client.tsx — form template berulang, dialog baru/ubah/duplikat, jalankan manual. */
 import { useState } from "react";
-import { Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,13 +9,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { saveTemplateAction, deleteTemplateAction, runTemplateAction } from "@/actions/management";
-import { alertError, alertInfo, confirmAction, runWithFeedback, toastSuccess } from "@/lib/swal";
+import { saveTemplateAction, runTemplateAction } from "@/actions/management";
+import { alertError, alertInfo, toastSuccess } from "@/lib/swal";
 import { PRIORITY_LABEL } from "@/lib/format";
 import { SelectField, optionsFrom } from "@/components/select-field";
 
 type Opt = { id: string; name: string };
-type Opts = { users: Opt[]; projects: Opt[]; categories: Opt[] };
+export type Opts = { users: Opt[]; projects: Opt[]; categories: Opt[] };
 type V = {
   name: string; title: string; description: string; projectId: string; categoryId: string; priority: string; estimatedMinutes: number;
   strategy: string; frequency: string; intervalDays: number; weekdays: number[]; monthDays: string; startDate: string; endDate: string;
@@ -94,29 +94,43 @@ export function TemplateDialog(opts: Opts) {
   );
 }
 
-export function TemplateRowActions({ id, canRun, initial, ...opts }: { id: string; canRun: boolean; initial: V } & Opts) {
-  const [open, setOpen] = useState(false);
+/**
+ * Dialog Ubah / Duplikat template, dikendalikan dari luar (menu ⋯ di tabel).
+ * id = null → disimpan sebagai template BARU (dipakai untuk Duplikat).
+ */
+export function TemplateEditorDialog({ open, onOpenChange, id, title, initial, ...opts }: { open: boolean; onOpenChange: (o: boolean) => void; id: string | null; title: string; initial: V } & Opts) {
   const [v, setV] = useState<V>(initial);
+  const [busy, setBusy] = useState(false);
+  // Reset isi form tiap kali dialog dibuka (pola "adjust state saat prop berubah", tanpa useEffect).
+  const [lastOpen, setLastOpen] = useState(open);
+  if (open !== lastOpen) { setLastOpen(open); if (open) setV(initial); }
   return (
-    <div className="mt-2 flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" onClick={() => { setV(initial); setOpen(true); }}><Pencil className="size-3.5" /> Ubah</Button>
-      {canRun && <Button size="sm" variant="secondary" onClick={async () => {
-        const r = await runTemplateAction(id);
-        if (!r.ok) return alertError(r.error);
-        const st = r.data as { created: number; skipped: number; deferred: number; failed: number };
-        alertInfo("Automation dijalankan", `Dibuat: ${st.created} · dilewati (sudah ada): ${st.skipped} · ditunda: ${st.deferred} · gagal: ${st.failed}`, st.failed ? "warning" : "success");
-      }}><Play className="size-3.5" /> Jalankan sekarang</Button>}
-      <Button size="sm" variant="ghost" onClick={async () => {
-        if (!(await confirmAction({ title: "Hapus template?", text: "Template yang sudah menghasilkan task akan dinonaktifkan (task lama tidak dihapus).", danger: true, confirmText: "Hapus" }))) return;
-        await runWithFeedback(() => deleteTemplateAction(id), "Template dihapus/dinonaktifkan");
-      }}><Trash2 className="size-3.5" /></Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-          <DialogHeader><DialogTitle>Ubah Template</DialogTitle></DialogHeader>
-          <TemplateForm v={v} setV={setV} {...opts} />
-          <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Batal</Button><Button onClick={async () => { const r = await save(id, v); if (!r.ok) return alertError(r.error); toastSuccess("Template disimpan"); setOpen(false); }}>Simpan</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+        <TemplateForm v={v} setV={setV} {...opts} />
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Batal</Button>
+          <Button disabled={busy} onClick={async () => {
+            setBusy(true);
+            const r = await save(id, v);
+            setBusy(false);
+            if (!r.ok) return alertError(r.error);
+            toastSuccess(id ? "Template disimpan" : "Template dibuat");
+            onOpenChange(false);
+          }}>Simpan</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
+
+/** Jalankan template sekarang + tampilkan ringkasan hasil. */
+export async function runTemplateNow(id: string) {
+  const r = await runTemplateAction(id);
+  if (!r.ok) return alertError(r.error);
+  const st = r.data as { created: number; skipped: number; deferred: number; failed: number };
+  alertInfo("Automation dijalankan", `Dibuat: ${st.created} · dilewati (sudah ada): ${st.skipped} · ditunda: ${st.deferred} · gagal: ${st.failed}`, st.failed ? "warning" : "success");
+}
+
+export type TemplateValues = V;

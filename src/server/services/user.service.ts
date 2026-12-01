@@ -10,6 +10,7 @@
  */
 import { z } from "zod";
 import { db } from "@/server/db";
+import { likeSafe } from "@/server/search";
 import { requirePermission, type AuthContext } from "@/server/auth/context";
 import { writeAudit } from "@/server/audit";
 import { hashPassword, passwordPolicy } from "@/server/auth/password";
@@ -50,7 +51,7 @@ export async function listUsers(ctx: AuthContext, opts: { q?: string; includeIna
   return db.user.findMany({
     where: {
       organizationId: ctx.orgId, deletedAt: null, ...(opts.includeInactive ? {} : { isActive: true }),
-      ...(opts.q ? { OR: [{ name: { contains: opts.q } }, { email: { contains: opts.q } }, { position: { contains: opts.q } }] } : {}),
+      ...(opts.q ? { OR: [{ name: { contains: likeSafe(opts.q) } }, { email: { contains: likeSafe(opts.q) } }, { position: { contains: likeSafe(opts.q) } }] } : {}),
     },
     select: { ...userSelect, skills: { include: { category: true } } },
     orderBy: { name: "asc" },

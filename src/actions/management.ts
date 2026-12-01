@@ -62,6 +62,9 @@ export const saveKpiConfigAction = async (config: KpiConfig, note?: string) => m
 export const saveTemplateAction = async (id: string | null, input: automation.TemplateInput) => mutation((ctx) => automation.saveTemplate(ctx, id, input), "Template disimpan");
 export const deleteTemplateAction = async (id: string) => mutation((ctx) => automation.deleteTemplate(ctx, id));
 export const runTemplateAction = async (id: string) => mutation((ctx) => automation.runTemplateManually(ctx, id));
+export const setTemplatesActiveAction = async (target: automation.BulkTarget, active: boolean) =>
+  mutation((ctx) => automation.setTemplatesActive(ctx, target, active));
+export const deleteTemplatesAction = async (target: automation.BulkTarget) => mutation((ctx) => automation.deleteTemplates(ctx, target));
 
 // ---------------- Requests ----------------
 export const createProposalAction = async (input: Parameters<typeof requests.createProposal>[1]) => mutation((ctx) => requests.createProposal(ctx, input).then(() => true), "Pengajuan dikirim");

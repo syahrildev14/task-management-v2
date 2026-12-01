@@ -10,6 +10,7 @@
  */
 import { z } from "zod";
 import { db, Prisma } from "@/server/db";
+import { likeSafe } from "@/server/search";
 import { requirePermission, type AuthContext } from "@/server/auth/context";
 import { writeAudit } from "@/server/audit";
 import { conflict, notFound, validation } from "@/server/errors";
@@ -119,7 +120,7 @@ export async function listProjects(ctx: AuthContext, opts: { status?: string; q?
     AND: [
       projectVisibilityWhere(ctx),
       opts.status ? { status: opts.status as never } : opts.includeArchived ? {} : { status: { not: "ARCHIVED" } },
-      opts.q ? { OR: [{ name: { contains: opts.q } }, { code: { contains: opts.q } }] } : {},
+      opts.q ? { OR: [{ name: { contains: likeSafe(opts.q) } }, { code: { contains: likeSafe(opts.q) } }] } : {},
     ],
   };
   const projects = await db.project.findMany({

@@ -10,6 +10,7 @@
  * ==========================================================
  */
 import { db, Prisma, type DbOrTx, type Tx } from "@/server/db";
+import { likeSafe } from "@/server/search";
 import { requirePermission, type AuthContext } from "@/server/auth/context";
 import { writeAudit } from "@/server/audit";
 import { conflict, forbidden, notFound, validation } from "@/server/errors";
@@ -340,7 +341,7 @@ export async function listTasks(ctx: AuthContext, raw: TaskListFilter = {}) {
   if (f.mine) and.push({ assignees: { some: { userId: ctx.userId, isActive: true } } });
   // Filter assignee lain hanya untuk manager; non-manager tetap dibatasi taskVisibilityWhere.
   if (f.assigneeId && (canViewAllTasks(ctx) || f.assigneeId === ctx.userId)) and.push({ assignees: { some: { userId: f.assigneeId, isActive: true } } });
-  if (f.q) and.push({ OR: [{ title: { contains: f.q } }, { code: { contains: f.q } }, { description: { contains: f.q } }] });
+  if (f.q) and.push({ OR: [{ title: { contains: likeSafe(f.q) } }, { code: { contains: likeSafe(f.q) } }, { description: { contains: likeSafe(f.q) } }] });
   if (f.status?.length) and.push({ status: { in: f.status } });
   if (f.priority?.length) and.push({ priority: { in: f.priority } });
   if (f.projectId) and.push({ projectId: f.projectId });
@@ -399,6 +400,7 @@ export async function getTaskDetail(ctx: AuthContext, taskId: string) {
       checklist: { orderBy: { position: "asc" } },
       tags: { include: { tag: true } },
       attachments: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
+      links: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
       approvals: { orderBy: { createdAt: "desc" } },
       extensions: { orderBy: { createdAt: "desc" } },
       timeSegments: { orderBy: { startedAt: "asc" } },

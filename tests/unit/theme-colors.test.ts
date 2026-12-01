@@ -44,3 +44,26 @@ describe("Warna tema dinamis", () => {
     expect(appearanceSchema.safeParse({ preset: "hacker", customColor: "#123456" }).success).toBe(false);
   });
 });
+
+describe("Cahaya latar mengikuti warna tema (--glow-*)", () => {
+  const hueOf = (v: string) => Number(v.match(/oklch\([\d.]+ [\d.]+ ([\d.]+)\)/)![1]);
+  it("glow = hue tema, ±40°, +70° — berubah saat tema diganti, ada di mode terang & gelap", () => {
+    for (const preset of ["indigo", "emerald", "rose", "amber"] as const) {
+      const t = themeTokens({ preset, customColor: "#000000" });
+      const h = THEME_PRESETS.find((p) => p.id === preset)!.h;
+      for (const mode of [t.light, t.dark]) {
+        expect(hueOf(mode["--glow-1"])).toBeCloseTo(h, 2);
+        expect(hueOf(mode["--glow-2"])).toBeCloseTo((h + 40) % 360, 2);
+        expect(hueOf(mode["--glow-3"])).toBeCloseTo((h - 40 + 360) % 360, 2);
+        expect(hueOf(mode["--glow-mid"])).toBeCloseTo((h + 70) % 360, 2);
+      }
+    }
+    expect(buildThemeCss({ preset: "emerald", customColor: "#000000" })).toMatch(/html\.dark\{[^}]*--glow-1:/);
+  });
+  it("hue tetap 0–360 (tidak negatif) & chroma dibatasi ≤ 0.2", () => {
+    const t = themeTokens({ preset: "rose", customColor: "#000000" }); // h 16 → −40 = 336
+    expect(hueOf(t.light["--glow-3"])).toBeCloseTo(336.439, 2);
+    const c = Number(themeTokens({ preset: "violet", customColor: "#000000" }).light["--glow-1"].split(" ")[1]);
+    expect(c).toBeLessThanOrEqual(0.2);
+  });
+});
