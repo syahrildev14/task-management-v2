@@ -24,13 +24,27 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
  */
 export async function generateMetadata(): Promise<Metadata> {
   let appName = DEFAULT_APP_NAME;
+  let logoUrl: string | null = null;
   try {
     const ctx = await getAuth();
-    appName = (ctx ? await getBranding(ctx.orgId) : await getPublicBranding()).appName;
-  } catch { /* pakai nama bawaan */ }
+    ({ appName, logoUrl } = ctx ? await getBranding(ctx.orgId) : await getPublicBranding());
+  } catch { /* pakai nama & ikon bawaan */ }
   return {
     title: { default: appName, template: `%s · ${appName}` },
     description: "Task management berbasis produktivitas karyawan dengan AI Assistant",
+    // iPhone/iPad: dapat dipasang ke layar utama sebagai web app (syarat push notification di iOS).
+    appleWebApp: { capable: true, title: appName, statusBarStyle: "default" },
+    // Ikon tab = logo sistem (Pengaturan Sistem → Logo) bila ada; URL berversi (?v=) sehingga ganti logo = ikon baru.
+    // Tanpa logo → ikon bawaan aplikasi (public/favicon.ico & apple-touch-icon.png).
+    icons: logoUrl
+      ? {
+          icon: [
+            { url: `${logoUrl}&size=32`, type: "image/png", sizes: "32x32" },
+            { url: `${logoUrl}&size=192`, type: "image/png", sizes: "192x192" },
+          ],
+          apple: { url: `${logoUrl}&size=180&bg=solid`, sizes: "180x180" },
+        }
+      : { icon: { url: "/favicon.ico", sizes: "48x48" }, apple: "/apple-touch-icon.png" },
   };
 }
 

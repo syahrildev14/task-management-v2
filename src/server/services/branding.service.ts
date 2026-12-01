@@ -129,6 +129,29 @@ export async function processLogo(input: Buffer): Promise<{ bytes: Buffer; width
   return { bytes: data, width: info.width, height: info.height, trimmed };
 }
 
+/** Ukuran ikon yang boleh diminta (?size=) — daftar tetap agar endpoint publik tidak bisa dipakai membuat gambar sembarang ukuran. */
+export const LOGO_ICON_SIZES = [32, 48, 180, 192, 512] as const;
+export type LogoIconSize = (typeof LOGO_ICON_SIZES)[number];
+
+/**
+ * Logo sebagai ikon PERSEGI (favicon tab, apple-touch-icon, ikon manifest/PWA).
+ * Logo tersimpan bisa tidak persegi (hasil trim) → di-"contain" ke kanvas persegi dengan sedikit margin.
+ * `solid` = latar putih (iOS menampilkan latar transparan sebagai hitam di layar utama).
+ */
+export async function logoAsIcon(bytes: Buffer, size: LogoIconSize, solid = false): Promise<Buffer> {
+  const pad = Math.round(size * (solid ? 0.1 : 0.04));
+  const inner = size - pad * 2;
+  const background = solid ? { r: 255, g: 255, b: 255, alpha: 1 } : { r: 0, g: 0, b: 0, alpha: 0 };
+  const logo = await sharp(bytes, { limitInputPixels: LOGO_MAX_INPUT_PIXELS })
+    .resize(inner, inner, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png()
+    .toBuffer();
+  return sharp({ create: { width: size, height: size, channels: 4, background } })
+    .composite([{ input: logo, top: pad, left: pad }])
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+}
+
 /** Simpan logo baru. File lama dihapus SETELAH DB menunjuk file baru (tidak ada momen tanpa logo). */
 export async function uploadLogo(ctx: AuthContext, file: { type: string; size: number; bytes: Buffer }) {
   requirePermission(ctx, "settings.manage");

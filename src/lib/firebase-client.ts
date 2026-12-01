@@ -46,9 +46,19 @@ export async function enablePush({ requestPermission = true } = {}): Promise<"en
   if (!foregroundBound) {
     foregroundBound = true;
     onMessage(messaging, (payload) => {
-      const title = payload.notification?.title ?? "Notifikasi";
+      const title = payload.notification?.title ?? payload.data?.title ?? "Notifikasi";
       // Tab aktif: tampilkan notifikasi sistem agar konsisten dengan background push.
-      new Notification(title, { body: payload.notification?.body, data: payload.data });
+      // Lewat service worker, BUKAN `new Notification()` (konstruktor itu melempar error di Chrome Android).
+      // Klik ditangani handler "notificationclick" di /firebase-messaging-sw.js (membuka data.link).
+      registration
+        .showNotification(title, {
+          body: payload.notification?.body ?? payload.data?.body ?? "",
+          data: payload.data ?? {},
+          // Ikon dari server (logo sistem bila ada — push.service mengirimnya di data.icon).
+          icon: payload.data?.icon || payload.notification?.icon || "/icon-192.png",
+          badge: "/icon-192.png",
+        })
+        .catch(() => undefined);
     });
   }
   return "enabled";

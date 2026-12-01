@@ -12,7 +12,7 @@ import { NextResponse, type NextRequest } from "next/server";
 // /assets = file statis di public/assets (animasi brand halaman login) — dibutuhkan SEBELUM login.
 // Jangan menaruh file rahasia/data internal di public/: semua isinya memang dapat diunduh siapa pun.
 // /api/branding = logo sistem (GET publik untuk halaman login). POST/DELETE tetap divalidasi sesi + permission di route.
-const PUBLIC_PATHS = ["/login", "/unauthorized", "/api/cron", "/api/health", "/firebase-messaging-sw.js", "/assets", "/api/branding"];
+const PUBLIC_PATHS = ["/login", "/unauthorized", "/api/cron", "/api/health", "/firebase-messaging-sw.js", "/assets", "/api/branding", "/manifest.webmanifest"];
 
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
