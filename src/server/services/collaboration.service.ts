@@ -10,6 +10,7 @@
  *               storageKey dibuat server, bukan dari nama file user).
  * ==========================================================
  */
+import { envPositiveNumber } from "@/lib/env-number";
 import "server-only";
 import { z } from "zod";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -119,7 +120,7 @@ export async function uploadAttachment(ctx: AuthContext, taskId: string, file: {
   if (!isAssignee && !ctx.permissions.has("task.manage")) throw forbidden("Hanya assignee atau pengelola task yang dapat mengunggah lampiran.");
   if (task.status === "SELESAI") throw forbidden("Task SELESAI tidak dapat ditambah lampiran.");
 
-  const maxBytes = Number(process.env.MAX_UPLOAD_MB ?? 10) * 1024 * 1024;
+  const maxBytes = envPositiveNumber(process.env.MAX_UPLOAD_MB, 10) * 1024 * 1024;
   if (file.size <= 0 || file.size > maxBytes) throw validation(`Ukuran file maksimal ${process.env.MAX_UPLOAD_MB ?? 10} MB.`);
   const ext = path.extname(file.name).toLowerCase();
   const allowedExt = ALLOWED_MIME[file.type];

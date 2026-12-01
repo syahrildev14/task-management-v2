@@ -1,6 +1,11 @@
+# Jangan ikutkan secret / konfigurasi lokal ke image. `.env*` mencakup .env.local & .env.production.local
+# (mis. COOKIE_SECURE=false untuk presentasi LAN) yang akan TERBACA oleh `next build`/`next start` bila ikut tersalin.
+.env*
+!.env.example
 node_modules
 .next
-.env
 storage
 .git
 src/generated
+coverage
+*.log

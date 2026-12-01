@@ -9,6 +9,7 @@
  * RISIKO      : Semua job idempotent, sehingga worker ganda / restart tidak membuat data ganda.
  * ==========================================================
  */
+import { envPositiveNumber } from "../src/lib/env-number";
 import "dotenv/config";
 import { runAllAutomation } from "../src/server/services/automation.service";
 import { runDeadlineNotifications, runHousekeeping } from "../src/server/services/scheduler.service";
@@ -16,9 +17,9 @@ import { processPushQueue } from "../src/server/services/push.service";
 import { db } from "../src/server/db";
 
 // Interval (detik). Push paling sering agar notifikasi terasa cepat; automation cukup per 5 menit.
-const PUSH_EVERY = Number(process.env.WORKER_PUSH_INTERVAL ?? 30);
-const AUTOMATION_EVERY = Number(process.env.WORKER_AUTOMATION_INTERVAL ?? 300);
-const DEADLINE_EVERY = Number(process.env.WORKER_DEADLINE_INTERVAL ?? 900);
+const PUSH_EVERY = envPositiveNumber(process.env.WORKER_PUSH_INTERVAL, 30);
+const AUTOMATION_EVERY = envPositiveNumber(process.env.WORKER_AUTOMATION_INTERVAL, 300);
+const DEADLINE_EVERY = envPositiveNumber(process.env.WORKER_DEADLINE_INTERVAL, 900);
 const HOUSEKEEPING_EVERY = 3600;
 
 const log = (job: string, r: unknown) => console.log(`[worker] ${new Date().toISOString()} ${job}`, JSON.stringify(r));

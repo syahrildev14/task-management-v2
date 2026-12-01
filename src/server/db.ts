@@ -9,6 +9,7 @@
  * RISIKO      : Instance ganda saat hot-reload = koneksi MySQL habis ("Too many connections").
  * ==========================================================
  */
+import { envPositiveNumber } from "@/lib/env-number";
 import { PrismaMariaDb } from "@prisma/adapter-mariadb";
 import { PrismaClient, Prisma } from "@/generated/prisma/client";
 
@@ -27,7 +28,7 @@ function createClient() {
     password: decodeURIComponent(parsed.password),
     database: parsed.pathname.replace(/^\//, ""),
     // 10 = cukup untuk tim ±10-50 user; naikkan via DB_POOL_SIZE bila perlu.
-    connectionLimit: Number(process.env.DB_POOL_SIZE ?? 10),
+    connectionLimit: envPositiveNumber(process.env.DB_POOL_SIZE, 10),
     allowPublicKeyRetrieval: true,
     // Simpan & baca DATETIME sebagai UTC. Konversi ke WIB hanya di lapisan tampilan.
     timezone: "Z",

@@ -87,8 +87,24 @@ Tetap pasang reverse proxy HTTPS di depan port 3000.
 
 ## Checklist production
 - [ ] HTTPS aktif (cookie `Secure`, HSTS, push notification)
-- [ ] `.env` berisi secret baru (bukan dari contoh), tidak di-commit
+- [ ] `.env` berisi secret baru (bukan dari contoh / bukan dari laptop dev), tidak di-commit
+      — buat `AUTH_SECRET`, `APP_ENCRYPTION_KEY`, `CRON_SECRET` baru: `node -e "console.log(require(crypto).randomBytes(32).toString(base64))"`
+      — **`APP_ENCRYPTION_KEY` jangan diganti setelah dipakai**: API key AI yang tersimpan tidak bisa didekripsi lagi.
+- [ ] `COOKIE_SECURE` **kosong** (atau `true`). Nilai `false` hanya untuk presentasi via http di LAN.
+- [ ] Tidak ada `.env.production.local` / `.env.local` di server (file lokal laptop untuk presentasi LAN).
+      Deploy via `git clone` / Docker aman (file tersebut di-ignore git & `.dockerignore`);
+      **jangan** menyalin folder proyek mentah (scp/rsync/zip) dari laptop dev — termasuk folder `.next`.
+- [ ] `APP_URL` = domain HTTPS final; `APP_TIMEZONE` sesuai kantor
 - [ ] Tidak ada akun demo (`NODE_ENV=production` saat seed)
-- [ ] Worker atau cron berjalan
-- [ ] Backup DB + `storage/` terjadwal
+- [ ] `npx prisma migrate deploy` sukses (saat ini 4 migrasi, termasuk `task_links`)
+- [ ] Worker atau cron berjalan — **tanpa ini task berulang (automation) tidak dibuat & push notifikasi tidak terkirim**
+- [ ] Login pertama Super Admin → ganti password → atur Jadwal Kerja, Warna Tema, Logo/Nama Sistem, Provider AI
+- [ ] Backup DB + `storage/` (lampiran & logo sistem) terjadwal
 - [ ] `GET /api/health` dipantau
+- [ ] Docker: port web hanya `127.0.0.1:3000` (sudah default di compose) & password MySQL diisi (bukan `change-me`)
+
+### Catatan keamanan dependency (npm audit)
+`npm audit --omit=dev` melaporkan 7 temuan *high* yang **tidak dapat dieksploitasi pada konfigurasi aplikasi ini**:
+* `@grpc/grpc-js` — turunan `firebase` (modul Firestore). Aplikasi hanya memakai Firebase Messaging di browser; Firestore/gRPC tidak dipakai.
+* `effect` (ReDoS) — turunan CLI `prisma` (`@prisma/config`), hanya berjalan saat migrate/generate dengan input konfigurasi sendiri.
+Perbaikan otomatis (`npm audit fix --force`) menurunkan Prisma ke v6 (breaking) — **jangan dijalankan**. Pantau rilis `firebase` & `prisma` berikutnya.

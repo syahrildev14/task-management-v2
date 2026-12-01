@@ -29,8 +29,9 @@ services:
     environment:
       DATABASE_URL: mysql://taskmgmt:${MYSQL_PASSWORD:-change-me-db-password}@mysql:3306/taskmgmt
       STORAGE_DIR: /app/storage
+    # Hanya bisa diakses dari server itu sendiri; publik masuk lewat reverse proxy HTTPS (Nginx/Caddy).
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - uploads:/app/storage
     depends_on:
