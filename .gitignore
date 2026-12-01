@@ -44,3 +44,6 @@ next-env.d.ts
 /storage
 !.env.example
 /src/generated
+
+# override khusus server (port, nama container, jaringan) — tidak di-commit
+docker-compose.override.yml

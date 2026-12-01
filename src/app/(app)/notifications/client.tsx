@@ -81,7 +81,10 @@ export function PushToggle({ serverReady }: { serverReady: boolean }) {
           setStatus(r);
           if (r === "enabled") alertInfo("Push aktif", "Perangkat ini akan menerima push notification.", "success");
           else if (r === "denied") alertInfo("Izin ditolak", "Aktifkan izin notifikasi untuk situs ini di pengaturan browser.", "warning");
-          else alertInfo("Tidak didukung", "Browser ini tidak mendukung push notification.", "warning");
+          else if (r === "unsupported" && /iPhone|iPad|iPod/.test(navigator.userAgent))
+            alertInfo("Pasang aplikasi dulu", "Di iPhone/iPad (iOS 16.4+): buka situs ini di Safari → tombol Bagikan → \"Tambahkan ke Layar Utama\", lalu buka aplikasi dari ikon tersebut dan tekan tombol ini lagi.", "info");
+          else if (r === "unsupported") alertInfo("Tidak didukung", "Browser ini tidak mendukung push notification.", "warning");
+          else alertInfo("Gagal", "Push notification gagal diaktifkan. Coba muat ulang halaman lalu ulangi.", "error");
         }}
       >
         <BellRing className="size-4" /> Aktifkan push di perangkat ini

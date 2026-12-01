@@ -31,6 +31,15 @@ const csp = [
   "object-src 'none'",
 ].join("; ");
 
+// CSP khusus service worker /firebase-messaging-sw.js (SDK compat dimuat via importScripts dari gstatic).
+const swCsp = [
+  "default-src 'self'",
+  "script-src 'self' https://www.gstatic.com",
+  "connect-src 'self' https://*.googleapis.com https://fcmregistrations.googleapis.com https://firebaseinstallations.googleapis.com",
+  "img-src 'self' data:",
+  "object-src 'none'",
+].join("; ");
+
 const securityHeaders = [
   { key: "Content-Security-Policy", value: csp },
   { key: "X-Frame-Options", value: "DENY" },
@@ -54,7 +63,19 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      // Semua path KECUALI service worker FCM: header Next.js menimpa header dari route handler, sehingga
+      // CSP global (script-src 'self') akan memblokir importScripts SDK Firebase dari www.gstatic.com
+      // dan push saat website ditutup tidak pernah tampil.
+      { source: "/:path((?!firebase-messaging-sw\\.js$).*)", headers: securityHeaders },
+      {
+        source: "/firebase-messaging-sw.js",
+        headers: [
+          ...securityHeaders.filter((h) => h.key !== "Content-Security-Policy"),
+          { key: "Content-Security-Policy", value: swCsp },
+        ],
+      },
+    ];
   },
 };
 

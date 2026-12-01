@@ -13,6 +13,7 @@ import { db } from "@/server/db";
 import { sha256 } from "@/server/crypto";
 import type { AuthContext } from "@/server/auth/context";
 import { validation } from "@/server/errors";
+import { getBranding } from "@/server/services/branding.service";
 
 // Backoff retry: 1, 5, 15, 60 menit lalu berhenti (FAILED). 4 percobaan cukup untuk gangguan sementara FCM.
 const RETRY_DELAYS_MIN = [1, 5, 15, 60];
@@ -44,6 +45,25 @@ async function getMessaging(): Promise<Messaging> {
 }
 
 /**
+ * Path ikon push = logo sistem organisasi milik user (versi persegi 192 px), atau null bila tanpa logo.
+ * GUARD: gagal baca branding tidak boleh menggagalkan pengiriman → null (ikon bawaan).
+ * Cache per organisasi selama satu putaran antrian (banyak notifikasi, satu query branding).
+ */
+async function pushIconPath(userId: string, cache: Map<string, string | null>): Promise<string | null> {
+  try {
+    const user = await db.user.findUnique({ where: { id: userId }, select: { organizationId: true } });
+    if (!user) return null;
+    if (!cache.has(user.organizationId)) {
+      const { logoUrl } = await getBranding(user.organizationId);
+      cache.set(user.organizationId, logoUrl ? `${logoUrl}&size=192` : null);
+    }
+    return cache.get(user.organizationId) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Proses antrian push. Aman dijalankan paralel/berulang: setiap delivery di-"klaim" dengan
  * UPDATE bersyarat (status PENDING -> PROCESSING); hanya satu worker yang berhasil mengklaim.
  * @returns ringkasan {sent, failed, skipped}
@@ -63,6 +83,7 @@ export async function processPushQueue(limit = 50) {
     data: { status: "PENDING" },
   });
 
+  const iconCache = new Map<string, string | null>();
   for (const { id } of due) {
     const claimed = await db.notificationDelivery.updateMany({ where: { id, status: "PENDING" }, data: { status: "PROCESSING", nextAttemptAt: now } });
     if (!claimed.count) continue;
@@ -81,12 +102,18 @@ export async function processPushQueue(limit = 50) {
     }
     try {
       const messaging = await getMessaging();
-      const link = d.notification.link ? new URL(d.notification.link, process.env.APP_URL ?? "http://localhost:3000").toString() : undefined;
+      const base = process.env.APP_URL ?? "http://localhost:3000";
+      // Tanpa link, klik notifikasi (yang ditampilkan SDK saat website ditutup) tidak membuka apa pun → default /notifications.
+      const link = new URL(d.notification.link || "/notifications", base).toString();
+      // Ikon = logo sistem organisasi penerima (bila ada); badge (siluet monokrom di Android) tetap ikon bawaan.
+      const badge = new URL("/icon-192.png", base).toString();
+      const icon = new URL((await pushIconPath(d.notification.userId, iconCache)) ?? "/icon-192.png", base).toString();
       const res = await messaging.sendEachForMulticast({
         tokens: tokens.map((t) => t.token),
         notification: { title: d.notification.title, body: d.notification.body ?? "" },
-        data: { notificationId: d.notification.id, link: link ?? "" },
-        webpush: link ? { fcmOptions: { link } } : undefined,
+        data: { notificationId: d.notification.id, link, icon },
+        // fcmOptions.link wajib HTTPS (APP_URL production); ikon & badge dipakai notifikasi background.
+        webpush: { notification: { icon, badge }, ...(link.startsWith("https://") ? { fcmOptions: { link } } : {}) },
       });
       // Token yang sudah tidak valid dihapus agar tidak dicoba terus.
       const dead = res.responses
