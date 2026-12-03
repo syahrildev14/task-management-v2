@@ -14,6 +14,7 @@ import { getAuth } from "@/server/auth/session";
 import { DEFAULT_APP_NAME, getBranding, getPublicBranding, getPublicOrgId } from "@/server/services/branding.service";
 import { getAppearance } from "@/server/services/settings.service";
 import { forcedThemeFor } from "@/lib/theme-colors";
+import { PWA_CAPTURE_SCRIPT } from "@/lib/pwa-install";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-sans", subsets: ["latin"] });
@@ -75,6 +76,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const forcedTheme = await orgForcedTheme();
   return (
     <html lang="id" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+      <head>
+        {/* Tangkap event "Pasang aplikasi" (PWA) sebelum React hydrate — event ini hanya terpicu sekali. Skrip konstanta. */}
+        <script dangerouslySetInnerHTML={{ __html: PWA_CAPTURE_SCRIPT }} />
+      </head>
       <body className="min-h-full">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange forcedTheme={forcedTheme}>
           <TooltipProvider delayDuration={200}>{children}</TooltipProvider>

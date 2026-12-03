@@ -29,6 +29,7 @@ import { initials } from "@/lib/format";
 import { PushRegistrar } from "@/components/shell/push-registrar";
 import { LottieAnimation } from "@/components/lottie-animation";
 import { BrandMark } from "@/components/brand-mark";
+import { PwaInstallButton } from "@/components/pwa-install-button";
 // import type saja: branding.service server-only, tipe dihapus saat kompilasi.
 import type { BrandingView } from "@/server/services/branding.service";
 
@@ -145,6 +146,7 @@ export function AppShell({ user, permissions, aiEnabled, branding, children }: {
           </Button>
           <Breadcrumbs />
           <div className="ml-auto flex items-center gap-1">
+            <PwaInstallButton />
             <NotificationBell />
             <ThemeToggle />
             <DropdownMenu>

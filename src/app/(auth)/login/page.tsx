@@ -21,6 +21,7 @@ import { getAppearance } from "@/server/services/settings.service";
 import { buildThemeCss } from "@/lib/theme-colors";
 import { LottieAnimation } from "@/components/lottie-animation";
 import { BrandMark } from "@/components/brand-mark";
+import { PwaInstallButton } from "@/components/pwa-install-button";
 import { LoginForm } from "./login-form";
 
 export const metadata = { title: "Masuk" };
@@ -94,6 +95,9 @@ export default async function LoginPage() {
                 admin@demo.local · supervisor@demo.local · budi@demo.local — password <code>Demo12345</code>
               </div>
             )}
+          </div>
+          <div className="mx-auto mt-4 max-w-xs">
+            <PwaInstallButton variant="full" />
           </div>
           <p className="mt-5 text-center text-xs text-muted-foreground">© {new Date().getFullYear()} {branding.appName} · Akses hanya untuk anggota tim terdaftar</p>
         </section>
