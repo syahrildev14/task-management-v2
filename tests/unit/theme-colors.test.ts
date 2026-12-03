@@ -69,6 +69,17 @@ describe("Warna tema dinamis", () => {
     expect(swatchCss({ preset: "neon", customColor: "#4f46e5" })).toContain("neon-night.svg");
   });
 
+  it("preset koran: 2 mode, kertas bertekstur, tipografi serif & garis ganda, swatch halaman cetak", () => {
+    const news = buildThemeCss({ preset: "news", customColor: "#4f46e5" });
+    expect(forcedThemeFor({ preset: "news" })).toBeUndefined();
+    expect(news).toContain("url(/textures/paper-grain.svg)");
+    expect(news).toContain("html.dark body::before");
+    expect(news).toMatch(/main h1\{font-family:Georgia/);
+    expect(news).toContain("double");
+    expect(news).not.toMatch(/NaN|undefined/);
+    expect(swatchCss({ preset: "news", customColor: "#4f46e5" })).toContain("news-swatch.svg");
+  });
+
   it("preset space selalu gelap: forcedTheme dark & token terang = token gelap; preset lain bebas", () => {
     expect(forcedThemeFor({ preset: "space" })).toBe("dark");
     expect(forcedThemeFor({ preset: "neon" })).toBeUndefined(); // Neon punya 2 mode

@@ -24,6 +24,8 @@ export const WOOD_TEXTURE_URL = "/textures/wood-oak.jpg";
 export const SPACE_TEXTURE_URL = "/textures/space-nebula.jpg";
 /** Ilustrasi SVG orisinal tema Neon: siang (terang) & malam (gelap). Swatch memakai versi malam. */
 export const NEON_TEXTURE_URL = "/textures/neon-night.svg";
+/** Swatch tema Koran (halaman cetak mini). Latar memakai /textures/paper-grain.svg (lihat NEWS_SURFACE_CSS). */
+export const NEWS_TEXTURE_URL = "/textures/news-swatch.svg";
 
 /**
  * Preset warna. `c`/`h` = chroma & hue warna utama.
@@ -49,6 +51,8 @@ export const THEME_PRESETS = [
   { id: "space", label: "Space", c: 0.22, h: 295, l: 0.52, texture: SPACE_TEXTURE_URL, forceDark: true },
   // Tema bertekstur 2 mode: siang tropis (terang) & malam neon (gelap) — lihat NEON_SURFACE_CSS.
   { id: "neon", label: "Neon", c: 0.24, h: 355, l: 0.62, texture: NEON_TEXTURE_URL },
+  // Tema bertekstur 2 mode: kertas koran (terang) & edisi malam (gelap) — lihat NEWS_SURFACE_CSS.
+  { id: "news", label: "Koran", c: 0.19, h: 27, l: 0.5, texture: NEWS_TEXTURE_URL },
 ] as const satisfies readonly { id: string; label: string; c: number; h: number; l?: number; texture?: string; forceDark?: boolean }[];
 
 export type ThemePresetId = (typeof THEME_PRESETS)[number]["id"] | "custom";
@@ -516,9 +520,140 @@ const NEON_SURFACE_CSS = [
   `@media (prefers-reduced-transparency: reduce){html:root{--card:oklch(0.995 0.006 200)}html.dark{--card:oklch(0.17 0.045 235)}}`,
 ].join("");
 
+/* ==========================================================================
+   TEMA KORAN (preset "news") — orisinal, gaya editorial cetak (koran/majalah). DUA MODE:
+     • Terang "Kertas koran": kertas krem berbintik serat + garis kolom samar, tinta hitam, aksen merah editorial.
+     • Gelap "Edisi malam": kertas tinta gelap, teks krem, garis krem tipis, aksen merah terang.
+   Ciri: judul halaman serif besar dengan garis ganda di bawahnya, judul card serif, card bersudut tegas
+   dengan "garis rubrik" tebal di atas (tanpa bayangan/blur), label tabel & menu huruf kapital berjarak,
+   tombol utama blok tinta persegi, header bergaris ganda seperti kepala halaman koran.
+   Font serif = font sistem (Georgia/Times) — tanpa dependency/unduhan font baru.
+   Latar = /textures/paper-grain.svg (bintik kertas orisinal). Tidak memakai nama/masthead media mana pun.
+   KEAMANAN: semua string KONSTANTA — aman di-inject ke <style>.
+   ========================================================================== */
+const NEWS_SERIF = `Georgia,"Times New Roman",Times,"Liberation Serif",serif`;
+const NEWS_TOKENS = {
+  light: {
+    "--radius": "0.2rem",
+    "--background": "oklch(0.95 0.022 85)",
+    "--foreground": "oklch(0.2 0.01 60)",
+    "--card": "oklch(0.975 0.016 88 / 96%)",
+    "--card-foreground": "oklch(0.2 0.01 60)",
+    "--popover": "oklch(0.98 0.014 88)",
+    "--popover-foreground": "oklch(0.2 0.01 60)",
+    "--primary": "oklch(0.22 0.01 60)",
+    "--primary-foreground": "oklch(0.97 0.016 88)",
+    "--secondary": "oklch(0.3 0.02 60 / 7%)",
+    "--secondary-foreground": "oklch(0.2 0.01 60)",
+    "--muted": "oklch(0.3 0.02 60 / 6%)",
+    "--muted-foreground": "oklch(0.43 0.015 60)",
+    "--accent": "oklch(0.3 0.02 60 / 8%)",
+    "--accent-foreground": "oklch(0.2 0.01 60)",
+    "--border": "oklch(0.25 0.01 60 / 28%)",
+    "--input": "oklch(0.25 0.01 60 / 40%)",
+    "--ring": "oklch(0.5 0.19 27)",
+    "--chart-1": "oklch(0.5 0.19 27)",
+    "--chart-2": "oklch(0.38 0.03 250)",
+    "--chart-3": "oklch(0.68 0.12 75)",
+    "--chart-4": "oklch(0.55 0.2 25)",
+    "--chart-5": "oklch(0.52 0.08 140)",
+    "--sidebar": "oklch(0.955 0.02 86 / 92%)",
+    "--sidebar-foreground": "oklch(0.2 0.01 60)",
+    "--sidebar-primary": "oklch(0.5 0.19 27)",
+    "--sidebar-primary-foreground": "oklch(0.98 0.01 88)",
+    "--sidebar-accent": "oklch(0.3 0.02 60 / 9%)",
+    "--sidebar-accent-foreground": "oklch(0.18 0.01 60)",
+    "--sidebar-border": "oklch(0.25 0.01 60 / 30%)",
+    "--glass-blur": "0px",
+    "--news-ink": "oklch(0.2 0.01 60)",
+    "--news-rule": "oklch(0.2 0.01 60 / 85%)",
+    "--news-hair": "oklch(0.2 0.01 60 / 22%)",
+    "--news-col": "oklch(0.2 0.01 60 / 4.5%)",
+    "--news-red": "oklch(0.5 0.19 27)",
+  },
+  dark: {
+    "--radius": "0.2rem",
+    "--background": "oklch(0.17 0.006 60)",
+    "--foreground": "oklch(0.92 0.02 85)",
+    "--card": "oklch(0.2 0.007 60 / 96%)",
+    "--card-foreground": "oklch(0.92 0.02 85)",
+    "--popover": "oklch(0.21 0.007 60)",
+    "--popover-foreground": "oklch(0.92 0.02 85)",
+    "--primary": "oklch(0.9 0.025 85)",
+    "--primary-foreground": "oklch(0.17 0.006 60)",
+    "--secondary": "oklch(0.92 0.02 85 / 8%)",
+    "--secondary-foreground": "oklch(0.92 0.02 85)",
+    "--muted": "oklch(0.92 0.02 85 / 6%)",
+    "--muted-foreground": "oklch(0.74 0.02 80)",
+    "--accent": "oklch(0.92 0.02 85 / 9%)",
+    "--accent-foreground": "oklch(0.92 0.02 85)",
+    "--border": "oklch(0.92 0.02 85 / 20%)",
+    "--input": "oklch(0.92 0.02 85 / 28%)",
+    "--ring": "oklch(0.66 0.18 27)",
+    "--chart-1": "oklch(0.66 0.18 27)",
+    "--chart-2": "oklch(0.75 0.04 240)",
+    "--chart-3": "oklch(0.8 0.12 80)",
+    "--chart-4": "oklch(0.68 0.2 25)",
+    "--chart-5": "oklch(0.72 0.09 140)",
+    "--sidebar": "oklch(0.15 0.006 60 / 94%)",
+    "--sidebar-foreground": "oklch(0.92 0.02 85)",
+    "--sidebar-primary": "oklch(0.66 0.18 27)",
+    "--sidebar-primary-foreground": "oklch(0.15 0.006 60)",
+    "--sidebar-accent": "oklch(0.92 0.02 85 / 9%)",
+    "--sidebar-accent-foreground": "oklch(0.95 0.02 85)",
+    "--sidebar-border": "oklch(0.92 0.02 85 / 18%)",
+    "--glass-blur": "0px",
+    "--news-ink": "oklch(0.92 0.02 85)",
+    "--news-rule": "oklch(0.92 0.02 85 / 70%)",
+    "--news-hair": "oklch(0.92 0.02 85 / 18%)",
+    "--news-col": "oklch(0.92 0.02 85 / 3.5%)",
+    "--news-red": "oklch(0.66 0.18 27)",
+  },
+} as const;
+
+const NEWS_SURFACE_CSS = [
+  // Kertas: bintik serat + garis kolom samar tiap 240px (kesan tata letak koran) di atas warna kertas.
+  `html body::before{background:` +
+    `repeating-linear-gradient(90deg,transparent 0 239px,var(--news-col) 239px 240px),` +
+    `url(/textures/paper-grain.svg) 0 0 / 240px 240px repeat,var(--background);opacity:1;}`,
+  // Bintik lebih tipis di mode gelap (kertas tinta) — lapisan tirai warna latar di atas bintik.
+  `html.dark body::before{background:` +
+    `repeating-linear-gradient(90deg,transparent 0 239px,var(--news-col) 239px 240px),` +
+    `linear-gradient(oklch(0.17 0.006 60 / 55%),oklch(0.17 0.006 60 / 55%)),` +
+    `url(/textures/paper-grain.svg) 0 0 / 240px 240px repeat,var(--background);}`,
+  // Card: sudut tegas, garis rubrik tebal di atas, tanpa bayangan/blur.
+  `html [data-slot="card"],html .glass{-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;` +
+    `border:1px solid var(--news-hair);border-top:3px solid var(--news-rule);}`,
+  `html [data-slot="dialog-content"],html [data-slot="popover-content"],html [data-slot="dropdown-menu-content"],html [data-slot="select-content"],html .swal2-popup{` +
+    `-webkit-backdrop-filter:none;backdrop-filter:none;border:1px solid var(--news-rule);box-shadow:6px 6px 0 -1px var(--news-hair);}`,
+  // Tipografi editorial: judul halaman serif besar + garis ganda; judul card & dialog serif.
+  `html main h1{font-family:${NEWS_SERIF};font-weight:700;letter-spacing:-.015em;font-size:clamp(1.6rem,1.2rem + 1.4vw,2.35rem);line-height:1.1;` +
+    `padding-bottom:.35rem;border-bottom:4px double var(--news-rule);}`,
+  `html [data-slot="card-title"],html [data-slot="dialog-title"],html [data-slot="sheet-title"],html .swal2-title{font-family:${NEWS_SERIF};font-weight:700;letter-spacing:-.01em;}`,
+  `html [data-slot="card-title"]{font-size:1.08em;}`,
+  `html [data-slot="card-description"]{font-style:italic;}`,
+  // Label: kepala tabel & grup menu huruf kapital berjarak (gaya rubrik).
+  `html [data-slot="table-head"]{text-transform:uppercase;letter-spacing:.08em;font-size:.7rem;color:var(--news-ink);border-bottom:2px solid var(--news-rule);}`,
+  `html .bg-sidebar nav div.uppercase{letter-spacing:.16em;color:var(--news-red);border-bottom:1px solid var(--news-hair);margin:0 .5rem .35rem;padding-left:0;}`,
+  // Header: garis ganda seperti kepala halaman koran; sidebar: garis kolom ganda di kanan.
+  `html header.sticky{box-shadow:none;border-bottom:4px double var(--news-rule);}`,
+  `html .bg-sidebar{box-shadow:inset -1px 0 0 var(--news-rule),inset -4px 0 0 transparent,inset -5px 0 0 var(--news-hair);}`,
+  // Menu aktif: penanda merah tebal di kiri + teks tebal.
+  `html .bg-sidebar a.bg-sidebar-accent{box-shadow:inset 3px 0 0 var(--news-red);font-weight:600;border-radius:0;}`,
+  // Tombol: blok tinta persegi, label kapital berjarak; outline = bingkai tinta.
+  `html [data-slot="button"]{border-radius:2px;}`,
+  `html [data-slot="button"][data-variant="default"]{text-transform:uppercase;letter-spacing:.07em;font-size:.75rem;font-weight:700;box-shadow:3px 3px 0 -1px var(--news-red);transition:transform .08s,box-shadow .08s;}`,
+  `html [data-slot="button"][data-variant="default"]:active:not(:disabled){transform:translate(2px,2px);box-shadow:none;}`,
+  `html [data-slot="button"][data-variant="outline"]{border-color:var(--news-rule);}`,
+  // Badge: label rubrik persegi.
+  `html [data-slot="badge"]{border-radius:2px;letter-spacing:.03em;}`,
+  `@media (prefers-reduced-motion: reduce){html [data-slot="button"]{transition:none}}`,
+].join("");
+
 /** Preset bertekstur: token tambahan (menimpa hasil themeTokens) + CSS permukaan. */
 const TEXTURED = {
   wood: { tokens: WOOD_TOKENS, css: WOOD_SURFACE_CSS },
   space: { tokens: SPACE_TOKENS, css: SPACE_SURFACE_CSS },
   neon: { tokens: NEON_TOKENS, css: NEON_SURFACE_CSS },
+  news: { tokens: NEWS_TOKENS, css: NEWS_SURFACE_CSS },
 } as const;
