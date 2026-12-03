@@ -18,6 +18,13 @@ import { z } from "zod";
 /** Warna dalam ruang OKLCH (L 0–1, C ≥ 0, H derajat). Dipakai shadcn/Tailwind v4 di globals.css. */
 export type Oklch = { l: number; c: number; h: number };
 
+/** Tekstur kayu oak asli (public/textures/wood-oak.jpg, 736×1472, serat vertikal). Same-origin → lolos CSP img-src 'self'. */
+export const WOOD_TEXTURE_URL = "/textures/wood-oak.jpg";
+/** Foto nebula (public/textures/space-nebula.jpg, 736×1394, potret) — dipakai sebagai latar `cover` tema Space. */
+export const SPACE_TEXTURE_URL = "/textures/space-nebula.jpg";
+/** Ilustrasi SVG orisinal tema Neon: siang (terang) & malam (gelap). Swatch memakai versi malam. */
+export const NEON_TEXTURE_URL = "/textures/neon-night.svg";
+
 /**
  * Preset warna. `c`/`h` = chroma & hue warna utama.
  * `l` (opsional) = lightness tombol di mode terang; default 0.511 (= nilai indigo bawaan globals.css).
@@ -36,7 +43,13 @@ export const THEME_PRESETS = [
   { id: "pink", label: "Pink", c: 0.25, h: 354.308, l: 0.592 },
   { id: "violet", label: "Ungu", c: 0.27, h: 292.581, l: 0.541 },
   { id: "slate", label: "Netral", c: 0.042, h: 264.695, l: 0.372 },
-] as const satisfies readonly { id: string; label: string; c: number; h: number; l?: number }[];
+  // Tema bertekstur: warna dasar walnut + permukaan kayu 3D (lihat WOOD_SURFACE_CSS).
+  { id: "wood", label: "Kayu", c: 0.1, h: 55, l: 0.45, texture: WOOD_TEXTURE_URL },
+  // Tema bertekstur: nebula + bintang berkelip, panel kaca kokpit bercahaya (lihat SPACE_SURFACE_CSS).
+  { id: "space", label: "Space", c: 0.22, h: 295, l: 0.52, texture: SPACE_TEXTURE_URL, forceDark: true },
+  // Tema bertekstur 2 mode: siang tropis (terang) & malam neon (gelap) — lihat NEON_SURFACE_CSS.
+  { id: "neon", label: "Neon", c: 0.24, h: 355, l: 0.62, texture: NEON_TEXTURE_URL },
+] as const satisfies readonly { id: string; label: string; c: number; h: number; l?: number; texture?: string; forceDark?: boolean }[];
 
 export type ThemePresetId = (typeof THEME_PRESETS)[number]["id"] | "custom";
 const PRESET_IDS = THEME_PRESETS.map((p) => p.id) as [string, ...string[]];
@@ -143,10 +156,369 @@ export function themeTokens(a: AppearanceSettings) {
 export function buildThemeCss(a: AppearanceSettings): string {
   const t = themeTokens(a);
   const decl = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `${k}:${v};`).join("");
-  return `html:root{${decl(t.light)}}html.dark{${decl(t.dark)}}`;
+  const base = `html:root{${decl(t.light)}}html.dark{${decl(t.dark)}}`;
+  const tex = a.preset in TEXTURED ? TEXTURED[a.preset as keyof typeof TEXTURED] : null;
+  return tex ? base + `html:root{${decl(tex.tokens.light)}}html.dark{${decl(tex.tokens.dark)}}` + tex.css : base;
 }
 
-/** Warna swatch untuk UI pemilih (mode terang). */
+/**
+ * Tema yang dipaksa untuk preset tertentu (mis. Space = selalu gelap). Dipakai root layout (next-themes forcedTheme)
+ * dan pratinjau Settings. undefined = ikuti pilihan user (terang/gelap/sistem).
+ */
+export function forcedThemeFor(a: Pick<AppearanceSettings, "preset"> | null | undefined): "dark" | undefined {
+  const p = THEME_PRESETS.find((x) => x.id === a?.preset);
+  return p && "forceDark" in p && p.forceDark ? "dark" : undefined;
+}
+
+/** Latar swatch untuk UI pemilih (mode terang). Preset bertekstur menampilkan teksturnya. */
 export function swatchCss(a: AppearanceSettings) {
+  const p = THEME_PRESETS.find((x) => x.id === a.preset);
+  if (p && "texture" in p) return `center / cover url(${p.texture})`;
   return fmt(baseColor(a));
 }
+
+/* ==========================================================================
+   TEMA KAYU (preset "wood")
+   Konsep: latar = "meja" papan kayu oak (tekstur asli + sambungan papan + cahaya dari atas + vignette),
+   sidebar/header = panel kayu, card/dialog = veneer kayu terang yang TIMBUL (bevel highlight atas,
+   bayangan bawah, drop shadow bertingkat), tombol utama = kayu walnut timbul yang "tertekan" saat diklik.
+   Mode gelap = walnut gelap (tekstur sama dengan overlay gelap) — teks krem tetap kontras.
+   Keterbacaan: tekstur selalu ditutup lapisan warna semi-opak (--wood-*) agar serat tidak mengganggu teks.
+   KEAMANAN: semua string di bawah KONSTANTA (tanpa input user) — aman di-inject ke <style>.
+   ========================================================================== */
+const WOOD_TOKENS = {
+  light: {
+    "--background": "oklch(0.74 0.075 68)",
+    "--foreground": "oklch(0.22 0.04 50)",
+    "--card": "oklch(0.975 0.018 82 / 88%)",
+    "--card-foreground": "oklch(0.22 0.04 50)",
+    "--popover": "oklch(0.975 0.018 82 / 97%)",
+    "--popover-foreground": "oklch(0.22 0.04 50)",
+    "--secondary": "oklch(0.45 0.07 55 / 10%)",
+    "--secondary-foreground": "oklch(0.25 0.04 50)",
+    "--muted": "oklch(0.45 0.07 55 / 9%)",
+    "--muted-foreground": "oklch(0.42 0.05 55)",
+    "--accent": "oklch(0.45 0.07 55 / 13%)",
+    "--accent-foreground": "oklch(0.22 0.04 50)",
+    "--border": "oklch(0.42 0.07 55 / 24%)",
+    "--input": "oklch(0.42 0.07 55 / 32%)",
+    "--sidebar": "oklch(0.9 0.04 78 / 62%)",
+    "--sidebar-foreground": "oklch(0.22 0.04 50)",
+    "--sidebar-accent": "oklch(1 0.01 85 / 62%)",
+    "--sidebar-accent-foreground": "oklch(0.2 0.04 50)",
+    "--sidebar-border": "oklch(0.4 0.07 50 / 30%)",
+    "--wood-desk": "oklch(0.97 0.02 85 / 22%)",
+    "--wood-veneer": "oklch(0.975 0.018 82 / 86%)",
+    "--wood-panel": "oklch(0.93 0.035 80 / 60%)",
+    "--wood-edge": "oklch(0.4 0.08 50 / 38%)",
+    "--wood-hi": "oklch(1 0 0 / 75%)",
+    "--wood-lo": "oklch(0.35 0.08 50 / 28%)",
+    "--wood-drop": "oklch(0.28 0.07 45 / 50%)",
+    "--glass-blur": "0px",
+  },
+  dark: {
+    "--background": "oklch(0.2 0.03 50)",
+    "--foreground": "oklch(0.95 0.02 80)",
+    // Mode gelap: tombol utama = oak madu terang + teks gelap (walnut terang di atas latar gelap kurang kontras).
+    "--primary": "oklch(0.74 0.1 70)",
+    "--primary-foreground": "oklch(0.2 0.03 50)",
+    "--ring": "oklch(0.68 0.1 68)",
+    "--chart-1": "oklch(0.74 0.1 70)",
+    "--sidebar-primary": "oklch(0.74 0.1 70)",
+    "--sidebar-primary-foreground": "oklch(0.2 0.03 50)",
+    "--card": "oklch(0.25 0.035 52 / 90%)",
+    "--card-foreground": "oklch(0.95 0.02 80)",
+    "--popover": "oklch(0.24 0.035 52 / 97%)",
+    "--popover-foreground": "oklch(0.95 0.02 80)",
+    "--secondary": "oklch(0.9 0.05 75 / 9%)",
+    "--secondary-foreground": "oklch(0.95 0.02 80)",
+    "--muted": "oklch(0.9 0.05 75 / 8%)",
+    "--muted-foreground": "oklch(0.78 0.04 72)",
+    "--accent": "oklch(0.9 0.05 75 / 12%)",
+    "--accent-foreground": "oklch(0.95 0.02 80)",
+    "--border": "oklch(0.85 0.06 70 / 14%)",
+    "--input": "oklch(0.85 0.06 70 / 20%)",
+    "--sidebar": "oklch(0.19 0.035 48 / 84%)",
+    "--sidebar-foreground": "oklch(0.95 0.02 80)",
+    "--sidebar-accent": "oklch(0.9 0.06 75 / 12%)",
+    "--sidebar-accent-foreground": "oklch(0.97 0.02 80)",
+    "--sidebar-border": "oklch(0.85 0.06 70 / 10%)",
+    "--wood-desk": "oklch(0.15 0.03 45 / 80%)",
+    "--wood-veneer": "oklch(0.24 0.035 52 / 88%)",
+    "--wood-panel": "oklch(0.18 0.035 48 / 82%)",
+    "--wood-edge": "oklch(0.08 0.02 40 / 60%)",
+    "--wood-hi": "oklch(0.95 0.05 75 / 10%)",
+    "--wood-lo": "oklch(0 0 0 / 35%)",
+    "--wood-drop": "oklch(0.05 0.01 40 / 75%)",
+    "--glass-blur": "0px",
+  },
+} as const;
+
+const W = `url(${WOOD_TEXTURE_URL})`;
+const WOOD_SURFACE_CSS = [
+  // Meja papan: tekstur + sambungan papan tiap 368px (garis gelap + pantulan tipis) + cahaya atas + vignette.
+  `html body::before{background:` +
+    `radial-gradient(120% 70% at 50% -15%,oklch(1 0 0 / 22%),transparent 60%),` +
+    `radial-gradient(140% 120% at 50% 45%,transparent 55%,oklch(0.2 0.05 45 / 38%)),` +
+    `linear-gradient(var(--wood-desk),var(--wood-desk)),` +
+    `repeating-linear-gradient(90deg,transparent 0 366px,oklch(0.25 0.06 45 / 55%) 366px 367px,oklch(1 0 0 / 22%) 367px 368px),` +
+    `${W} 0 0 / 736px auto repeat,var(--background);}`,
+  // Card & permukaan "glass" → veneer kayu timbul (3D): highlight atas/kiri, bayangan bawah, drop shadow bertingkat.
+  `html [data-slot="card"],html .glass{` +
+    `background-image:linear-gradient(180deg,oklch(1 0 0 / 10%),transparent 40%),linear-gradient(var(--wood-veneer),var(--wood-veneer)),${W};` +
+    `background-size:auto,auto,736px auto;border-color:var(--wood-edge);` +
+    `-webkit-backdrop-filter:none;backdrop-filter:none;` +
+    `box-shadow:inset 0 1px 0 var(--wood-hi),inset 1px 0 0 color-mix(in oklch,var(--wood-hi) 50%,transparent),inset 0 -2px 0 var(--wood-lo),` +
+    `0 1px 1px var(--wood-lo),0 4px 8px -3px var(--wood-drop),0 16px 30px -14px var(--wood-drop);}`,
+  // Sidebar & sheet menu → panel kayu dengan tepi kanan timbul.
+  `html .bg-sidebar{background-image:linear-gradient(var(--wood-panel),var(--wood-panel)),${W};background-size:auto,736px auto;` +
+    `box-shadow:inset -1px 0 0 var(--wood-hi),inset -3px 0 0 var(--wood-lo),6px 0 18px -10px var(--wood-drop);}`,
+  // Header → bilah kayu dengan bayangan bawah.
+  `html header.sticky{background-image:linear-gradient(var(--wood-panel),var(--wood-panel)),${W};background-size:auto,736px auto;` +
+    `box-shadow:inset 0 -1px 0 var(--wood-hi),0 6px 14px -10px var(--wood-drop);}`,
+  // Menu sidebar aktif → tombol kayu "tertekan".
+  `html .bg-sidebar a.bg-sidebar-accent{box-shadow:inset 0 2px 3px var(--wood-lo),inset 0 -1px 0 var(--wood-hi);}`,
+  // Dialog / popover / dropdown → veneer kayu padat.
+  `html [data-slot="dialog-content"],html [data-slot="popover-content"],html [data-slot="dropdown-menu-content"],html [data-slot="select-content"],html .swal2-popup{` +
+    `background-image:linear-gradient(var(--popover),var(--popover)),${W};background-size:auto,736px auto;` +
+    `box-shadow:inset 0 1px 0 var(--wood-hi),0 18px 40px -16px var(--wood-drop);}`,
+  // Tombol utama → walnut timbul; hover sedikit terang, aktif = tertekan 1px.
+  `html [data-slot="button"][data-variant="default"]{` +
+    `background-image:linear-gradient(180deg,oklch(1 0 0 / 22%),transparent 45%,oklch(0 0 0 / 14%)),linear-gradient(color-mix(in oklch,var(--primary) 78%,transparent),color-mix(in oklch,var(--primary) 78%,transparent)),${W};` +
+    `background-size:auto,auto,368px auto;` +
+    `box-shadow:inset 0 1px 0 oklch(1 0 0 / 35%),inset 0 -2px 0 oklch(0 0 0 / 22%),0 2px 4px -1px var(--wood-drop);` +
+    `transition:transform .08s,box-shadow .08s,filter .15s;}`,
+  `html [data-slot="button"][data-variant="default"]:hover:not(:disabled){filter:brightness(1.08);}`,
+  `html [data-slot="button"][data-variant="default"]:active:not(:disabled){transform:translateY(1px);box-shadow:inset 0 2px 4px oklch(0 0 0 / 30%);}`,
+  // Tombol outline → papan kecil timbul.
+  `html [data-slot="button"][data-variant="outline"]{box-shadow:inset 0 1px 0 var(--wood-hi),0 1px 2px var(--wood-lo);}`,
+  `html [data-slot="button"][data-variant="outline"]:active:not(:disabled){transform:translateY(1px);box-shadow:inset 0 2px 3px var(--wood-lo);}`,
+  // Aksesibilitas: "kurangi transparansi" → tetap kayu namun lapisan penutup lebih padat.
+  `@media (prefers-reduced-transparency: reduce){html:root{--wood-veneer:oklch(0.975 0.018 82 / 96%)}html.dark{--wood-veneer:oklch(0.24 0.035 52 / 97%)}}`,
+  `@media (prefers-reduced-motion: reduce){html [data-slot="button"]{transition:none}}`,
+].join("");
+
+/* ==========================================================================
+   TEMA SPACE (preset "space")
+   Konsep: latar = foto nebula (cover, fixed) + 2 lapis bintang CSS berkelip pelan (body::after),
+   card/panel = kaca kokpit gelap (blur) dengan garis cahaya di tepi atas & glow ungu-cyan,
+   sidebar = panel kokpit, menu aktif menyala, tombol utama = gradasi cyan→ungu bercahaya.
+   Mode: SELALU GELAP (preset forceDark → next-themes forcedTheme="dark", tombol terang/gelap disembunyikan).
+   Aksesibilitas: kelip dimatikan untuk "kurangi gerakan"; bintang disembunyikan untuk "kurangi transparansi".
+   KEAMANAN: semua string KONSTANTA (tanpa input user) — aman di-inject ke <style>.
+   ========================================================================== */
+const SPACE_DARK = {
+    "--background": "oklch(0.12 0.03 285)",
+    "--foreground": "oklch(0.96 0.01 270)",
+    "--card": "oklch(0.17 0.04 285 / 62%)",
+    "--card-foreground": "oklch(0.96 0.01 270)",
+    "--popover": "oklch(0.17 0.04 285 / 92%)",
+    "--popover-foreground": "oklch(0.96 0.01 270)",
+    "--secondary": "oklch(1 0 0 / 8%)",
+    "--muted": "oklch(1 0 0 / 7%)",
+    "--muted-foreground": "oklch(0.77 0.03 280)",
+    "--accent": "oklch(0.75 0.12 270 / 14%)",
+    "--border": "oklch(0.8 0.1 265 / 15%)",
+    "--input": "oklch(0.8 0.1 265 / 22%)",
+    "--primary": "oklch(0.74 0.15 285)",
+    "--primary-foreground": "oklch(0.15 0.03 285)",
+    "--ring": "oklch(0.7 0.14 240)",
+    "--chart-1": "oklch(0.74 0.15 285)",
+    "--sidebar": "oklch(0.1 0.03 285 / 66%)",
+    "--sidebar-foreground": "oklch(0.96 0.01 270)",
+    "--sidebar-primary": "oklch(0.74 0.15 285)",
+    "--sidebar-primary-foreground": "oklch(0.15 0.03 285)",
+    "--sidebar-accent": "oklch(0.7 0.15 265 / 16%)",
+    "--sidebar-border": "oklch(0.8 0.1 265 / 12%)",
+    "--space-veil": "oklch(0.1 0.03 285 / 22%)",
+    "--space-star": "oklch(1 0 0 / 85%)",
+    "--space-edge": "oklch(0.78 0.12 260 / 20%)",
+    "--space-line": "oklch(0.82 0.13 220 / 70%)",
+    "--space-hi": "oklch(1 0 0 / 9%)",
+    "--space-glow": "oklch(0.62 0.22 295 / 32%)",
+    "--space-drop": "oklch(0 0 0 / 60%)",
+} as const;
+// Space SELALU gelap (lihat forcedThemeFor): token terang = token gelap, jaga-jaga bila class .dark belum terpasang.
+const SPACE_TOKENS = { light: SPACE_DARK, dark: SPACE_DARK } as const;
+
+const N = `url(${SPACE_TEXTURE_URL})`;
+// Bintang: titik radial di petak berulang (dua ukuran petak berbeda → pola tidak terlihat berulang).
+const STARS_A = [[23, 41], [97, 13], [151, 88], [61, 142], [181, 171], [129, 199], [11, 113]].map(([x, y]) => `radial-gradient(1px 1px at ${x}px ${y}px,var(--space-star),transparent)`).join(",");
+const STARS_B = [[47, 77], [233, 31], [171, 263], [289, 211], [83, 301]].map(([x, y]) => `radial-gradient(1.5px 1.5px at ${x}px ${y}px,var(--space-star),transparent)`).join(",");
+const SPACE_SURFACE_CSS = [
+  // Latar nebula: tirai (terang/gelap) + vignette tepi + foto cover.
+  `html body::before{background:` +
+    `radial-gradient(140% 110% at 50% 45%,transparent 50%,oklch(0.05 0.02 285 / 45%)),` +
+    `linear-gradient(var(--space-veil),var(--space-veil)),` +
+    `${N} center / cover no-repeat,var(--background);}`,
+  // Lapisan bintang berkelip (di atas nebula, di bawah konten).
+  `html body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;` +
+    `background-image:${STARS_A},${STARS_B};background-size:${"211px 223px,".repeat(7)}${"331px 347px,".repeat(4)}331px 347px;` +
+    `animation:space-twinkle 7s ease-in-out infinite alternate;}`,
+  `@keyframes space-twinkle{0%{opacity:.35}50%{opacity:.9}100%{opacity:.55}}`,
+  // Card & glass → kaca kokpit: garis cahaya di tepi atas, glow lembut, bayangan dalam.
+  `html [data-slot="card"],html .glass{border-color:var(--space-edge);` +
+    `background-image:linear-gradient(90deg,transparent 8%,var(--space-line) 50%,transparent 92%);background-size:100% 1px;background-repeat:no-repeat;` +
+    `box-shadow:inset 0 1px 0 var(--space-hi),inset 0 0 24px -12px var(--space-glow),0 0 30px -12px var(--space-glow),0 20px 40px -22px var(--space-drop);}`,
+  // Sidebar & header → panel kokpit dengan tepi bercahaya.
+  `html .bg-sidebar{box-shadow:inset -1px 0 0 var(--space-edge),10px 0 36px -22px var(--space-glow);}`,
+  `html header.sticky{box-shadow:inset 0 -1px 0 var(--space-edge),0 10px 30px -22px var(--space-glow);}`,
+  // Menu aktif menyala seperti tombol instrumen.
+  `html .bg-sidebar a.bg-sidebar-accent{box-shadow:inset 2px 0 0 var(--space-line),0 0 18px -6px var(--space-glow);}`,
+  // Dialog / popover / dropdown / alert → glow.
+  `html [data-slot="dialog-content"],html [data-slot="popover-content"],html [data-slot="dropdown-menu-content"],html [data-slot="select-content"],html .swal2-popup{` +
+    `border-color:var(--space-edge);box-shadow:inset 0 1px 0 var(--space-hi),0 0 40px -12px var(--space-glow),0 24px 50px -20px var(--space-drop);}`,
+  // Tombol utama → gradasi cyan→ungu bercahaya (teks putih di kedua mode).
+  `html [data-slot="button"][data-variant="default"]{color:oklch(0.99 0 0);` +
+    `background-image:linear-gradient(135deg,oklch(0.56 0.15 235),oklch(0.5 0.24 300));` +
+    `box-shadow:inset 0 1px 0 oklch(1 0 0 / 28%),0 0 18px -4px oklch(0.6 0.22 290 / 55%);` +
+    `transition:transform .08s,box-shadow .2s,filter .2s;}`,
+  `html [data-slot="button"][data-variant="default"]:hover:not(:disabled){filter:brightness(1.1);box-shadow:inset 0 1px 0 oklch(1 0 0 / 30%),0 0 26px -2px oklch(0.65 0.22 290 / 70%);}`,
+  `html [data-slot="button"][data-variant="default"]:active:not(:disabled){transform:translateY(1px);}`,
+  `html [data-slot="button"][data-variant="outline"]{border-color:var(--space-edge);box-shadow:0 0 14px -8px var(--space-glow);}`,
+  `@media (prefers-reduced-motion: reduce){html body::after{animation:none;opacity:.6}html [data-slot="button"]{transition:none}}`,
+  `@media (prefers-reduced-transparency: reduce){html body::after{display:none}html:root{--card:oklch(0.17 0.04 285)}html.dark{--card:oklch(0.17 0.04 285)}}`,
+].join("");
+
+/* ==========================================================================
+   TEMA NEON (preset "neon") — orisinal, suasana kota pantai tropis ala retro-80an. DUA MODE:
+     • Terang "Siang tropis": langit aqua→peach, laut toska; card putih padat bertepi pink dengan
+       BAYANGAN KERAS bergeser (gaya stiker/arcade retro), tombol hot-pink padat yang "ditekan" saat diklik.
+     • Gelap "Malam neon": kota biru-tua; card navy padat berbingkai TABUNG NEON cyan yang berpendar,
+       tombol berupa tabung neon pink (teks menyala), hover = kedip neon singkat.
+   Pembeda dari Space: palet teal/pink/oranye (bukan ungu), permukaan PADAT tanpa blur, bayangan keras retro,
+   judul halaman bergradasi/berpendar, strip retro 3 warna di bawah header.
+   Latar = ilustrasi SVG milik aplikasi (public/textures/neon-day.svg & neon-night.svg) — bukan aset game/merek mana pun.
+   Aksesibilitas: kedip & animasi dimatikan untuk "kurangi gerakan".
+   KEAMANAN: semua string KONSTANTA — aman di-inject ke <style>.
+   ========================================================================== */
+const NEON_TOKENS = {
+  light: {
+    "--background": "oklch(0.92 0.06 200)",
+    "--foreground": "oklch(0.25 0.07 255)",
+    "--card": "oklch(0.995 0.006 200 / 94%)",
+    "--card-foreground": "oklch(0.25 0.07 255)",
+    "--popover": "oklch(0.995 0.006 200 / 98%)",
+    "--popover-foreground": "oklch(0.25 0.07 255)",
+    "--primary": "oklch(0.62 0.24 355)",
+    "--primary-foreground": "oklch(0.99 0 0)",
+    "--secondary": "oklch(0.6 0.12 200 / 11%)",
+    "--secondary-foreground": "oklch(0.25 0.07 255)",
+    "--muted": "oklch(0.6 0.12 200 / 9%)",
+    "--muted-foreground": "oklch(0.42 0.07 245)",
+    "--accent": "oklch(0.62 0.24 355 / 10%)",
+    "--accent-foreground": "oklch(0.25 0.07 255)",
+    "--border": "oklch(0.5 0.12 210 / 28%)",
+    "--input": "oklch(0.5 0.12 210 / 38%)",
+    "--ring": "oklch(0.66 0.13 195)",
+    "--chart-1": "oklch(0.62 0.24 355)",
+    "--chart-2": "oklch(0.66 0.13 195)",
+    "--chart-3": "oklch(0.76 0.17 60)",
+    "--chart-4": "oklch(0.6 0.22 25)",
+    "--chart-5": "oklch(0.58 0.2 295)",
+    "--sidebar": "oklch(0.995 0.006 200 / 86%)",
+    "--sidebar-foreground": "oklch(0.25 0.07 255)",
+    "--sidebar-primary": "oklch(0.62 0.24 355)",
+    "--sidebar-primary-foreground": "oklch(0.99 0 0)",
+    "--sidebar-accent": "oklch(0.62 0.24 355 / 12%)",
+    "--sidebar-accent-foreground": "oklch(0.3 0.1 355)",
+    "--sidebar-border": "oklch(0.5 0.12 210 / 22%)",
+    "--glass-blur": "0px",
+    "--neon-bg": "url(/textures/neon-day.svg)",
+    "--neon-veil": "oklch(1 0 0 / 14%)",
+    "--neon-pink": "oklch(0.62 0.24 355)",
+    "--neon-cyan": "oklch(0.66 0.13 195)",
+    "--neon-orange": "oklch(0.76 0.17 60)",
+    "--neon-ring": "oklch(0.62 0.24 355 / 55%)",
+    "--neon-offset": "oklch(0.62 0.13 200 / 70%)",
+  },
+  dark: {
+    "--background": "oklch(0.14 0.04 235)",
+    "--foreground": "oklch(0.96 0.02 200)",
+    "--card": "oklch(0.17 0.045 235 / 93%)",
+    "--card-foreground": "oklch(0.96 0.02 200)",
+    "--popover": "oklch(0.17 0.045 235 / 98%)",
+    "--popover-foreground": "oklch(0.96 0.02 200)",
+    "--primary": "oklch(0.78 0.17 350)",
+    "--primary-foreground": "oklch(0.15 0.04 235)",
+    "--secondary": "oklch(0.85 0.14 195 / 9%)",
+    "--secondary-foreground": "oklch(0.96 0.02 200)",
+    "--muted": "oklch(0.85 0.14 195 / 7%)",
+    "--muted-foreground": "oklch(0.78 0.05 210)",
+    "--accent": "oklch(0.85 0.14 195 / 12%)",
+    "--accent-foreground": "oklch(0.96 0.02 200)",
+    "--border": "oklch(0.85 0.14 195 / 20%)",
+    "--input": "oklch(0.85 0.14 195 / 26%)",
+    "--ring": "oklch(0.86 0.15 195)",
+    "--chart-1": "oklch(0.74 0.22 355)",
+    "--chart-2": "oklch(0.86 0.15 195)",
+    "--chart-3": "oklch(0.88 0.16 95)",
+    "--chart-4": "oklch(0.7 0.22 20)",
+    "--chart-5": "oklch(0.78 0.16 55)",
+    "--sidebar": "oklch(0.11 0.04 235 / 92%)",
+    "--sidebar-foreground": "oklch(0.96 0.02 200)",
+    "--sidebar-primary": "oklch(0.78 0.17 350)",
+    "--sidebar-primary-foreground": "oklch(0.15 0.04 235)",
+    "--sidebar-accent": "oklch(0.85 0.14 195 / 13%)",
+    "--sidebar-accent-foreground": "oklch(0.98 0.02 200)",
+    "--sidebar-border": "oklch(0.85 0.14 195 / 14%)",
+    "--glass-blur": "0px",
+    "--neon-bg": "url(/textures/neon-night.svg)",
+    "--neon-veil": "oklch(0.08 0.04 235 / 30%)",
+    "--neon-pink": "oklch(0.74 0.24 355)",
+    "--neon-cyan": "oklch(0.86 0.15 195)",
+    "--neon-orange": "oklch(0.78 0.16 55)",
+    "--neon-ring": "oklch(0.86 0.15 195 / 70%)",
+    "--neon-offset": "oklch(0.86 0.15 195 / 30%)",
+  },
+} as const;
+
+const L = "html:not(.dark)";
+const D = "html.dark";
+const SURF = (p: string) => `${p} [data-slot="card"],${p} .glass`;
+const POP = (p: string) => ["dialog-content", "popover-content", "dropdown-menu-content", "select-content"].map((s) => `${p} [data-slot="${s}"]`).join(",") + `,${p} .swal2-popup`;
+const BTN = (p: string, v = "default") => `${p} [data-slot="button"][data-variant="${v}"]`;
+const NEON_SURFACE_CSS = [
+  // Latar (kedua mode): ilustrasi sesuai mode + tirai tipis; ilustrasi menempel di bawah agar matahari & palem tampak.
+  `html body::before{background:linear-gradient(180deg,var(--neon-veil),transparent 50%),linear-gradient(var(--neon-veil),var(--neon-veil)),var(--neon-bg) center bottom / cover no-repeat,var(--background);}`,
+  // Permukaan padat (tanpa blur) — pembeda utama dari Space.
+  `${SURF("html")}{-webkit-backdrop-filter:none;backdrop-filter:none;}`,
+  // Header: strip retro 3 warna (pink → oranye → cyan) di tepi bawah.
+  `html header.sticky{background-image:linear-gradient(90deg,var(--neon-pink),var(--neon-orange),var(--neon-cyan));background-size:100% 3px;background-position:bottom;background-repeat:no-repeat;}`,
+
+  // ---------- TERANG "Siang tropis": stiker retro, bayangan keras bergeser ----------
+  `${SURF(L)}{border:1.5px solid var(--neon-ring);box-shadow:5px 5px 0 0 var(--neon-offset);}`,
+  `${POP(L)}{border:1.5px solid var(--neon-ring);box-shadow:6px 6px 0 0 var(--neon-offset);}`,
+  `${L} .bg-sidebar{box-shadow:inset -3px 0 0 var(--neon-pink);}`,
+  `${L} .bg-sidebar a.bg-sidebar-accent{box-shadow:inset 4px 0 0 var(--neon-pink);font-weight:600;}`,
+  `${L} main h1{background:linear-gradient(90deg,var(--neon-pink),var(--neon-orange));-webkit-background-clip:text;background-clip:text;color:transparent;font-style:italic;letter-spacing:-.01em;}`,
+  `${BTN(L)}{border:1.5px solid oklch(0.3 0.08 255);box-shadow:3px 3px 0 0 oklch(0.3 0.08 255);transition:transform .08s,box-shadow .08s;}`,
+  `${BTN(L)}:hover:not(:disabled){transform:translate(-1px,-1px);box-shadow:4px 4px 0 0 oklch(0.3 0.08 255);}`,
+  `${BTN(L)}:active:not(:disabled){transform:translate(2px,2px);box-shadow:1px 1px 0 0 oklch(0.3 0.08 255);}`,
+  `${BTN(L, "outline")}{border-color:var(--neon-cyan);box-shadow:2px 2px 0 0 var(--neon-offset);}`,
+  `${BTN(L, "outline")}:active:not(:disabled){transform:translate(2px,2px);box-shadow:none;}`,
+
+  // ---------- GELAP "Malam neon": bingkai tabung neon berpendar ----------
+  `${SURF(D)}{border-color:var(--neon-ring);box-shadow:0 0 0 1px oklch(0.86 0.15 195 / 25%),0 0 14px -2px oklch(0.86 0.15 195 / 45%),inset 0 0 18px -8px oklch(0.86 0.15 195 / 45%),0 20px 40px -24px oklch(0 0 0 / 70%);}`,
+  `${POP(D)}{border-color:var(--neon-ring);box-shadow:0 0 0 1px oklch(0.86 0.15 195 / 25%),0 0 22px -4px oklch(0.86 0.15 195 / 45%),0 24px 50px -20px oklch(0 0 0 / 75%);}`,
+  `${D} .bg-sidebar{box-shadow:inset -1px 0 0 var(--neon-ring),6px 0 22px -14px oklch(0.86 0.15 195 / 60%);}`,
+  `${D} .bg-sidebar a.bg-sidebar-accent{box-shadow:inset 3px 0 0 var(--neon-pink);color:oklch(0.98 0.02 200);text-shadow:0 0 8px oklch(0.86 0.15 195 / 80%);}`,
+  `${D} main h1{color:oklch(0.97 0.05 350);text-shadow:0 0 6px oklch(0.74 0.24 355 / 90%),0 0 18px oklch(0.74 0.24 355 / 60%),0 0 36px oklch(0.74 0.24 355 / 35%);}`,
+  `${D} header.sticky{box-shadow:0 6px 18px -10px oklch(0.74 0.24 355 / 70%);}`,
+  `${BTN(D)}{color:oklch(0.97 0.06 350);background-color:oklch(0.25 0.08 330);border:1.5px solid var(--neon-pink);` +
+    `text-shadow:0 0 8px oklch(0.74 0.24 355 / 90%);box-shadow:0 0 12px -1px oklch(0.74 0.24 355 / 70%),inset 0 0 10px -2px oklch(0.74 0.24 355 / 70%);transition:transform .08s,box-shadow .2s,background-color .2s;}`,
+  `${BTN(D)}:hover:not(:disabled){background-color:oklch(0.31 0.11 335);box-shadow:0 0 20px 0 oklch(0.74 0.24 355 / 80%),inset 0 0 14px -2px oklch(0.74 0.24 355 / 80%);animation:neon-flicker .5s steps(1,end) 1;}`,
+  `${BTN(D)}:active:not(:disabled){transform:translateY(1px);}`,
+  `${BTN(D, "outline")}{border-color:var(--neon-ring);box-shadow:0 0 10px -4px oklch(0.86 0.15 195 / 70%);}`,
+  `@keyframes neon-flicker{0%{opacity:1}15%{opacity:.55}30%{opacity:1}45%{opacity:.7}60%,100%{opacity:1}}`,
+
+  `@media (prefers-reduced-motion: reduce){html [data-slot="button"]{transition:none;animation:none !important}}`,
+  `@media (prefers-reduced-transparency: reduce){html:root{--card:oklch(0.995 0.006 200)}html.dark{--card:oklch(0.17 0.045 235)}}`,
+].join("");
+
+/** Preset bertekstur: token tambahan (menimpa hasil themeTokens) + CSS permukaan. */
+const TEXTURED = {
+  wood: { tokens: WOOD_TOKENS, css: WOOD_SURFACE_CSS },
+  space: { tokens: SPACE_TOKENS, css: SPACE_SURFACE_CSS },
+  neon: { tokens: NEON_TOKENS, css: NEON_SURFACE_CSS },
+} as const;

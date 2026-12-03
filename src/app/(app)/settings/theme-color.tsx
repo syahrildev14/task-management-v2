@@ -14,6 +14,7 @@
  * ==========================================================
  */
 import { useEffect, useState } from "react";
+import { useTheme } from "next-themes";
 import { Check, RotateCcw, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { saveAppearanceAction } from "@/actions/management";
 import { runWithFeedback } from "@/lib/swal";
-import { THEME_PRESETS, DEFAULT_APPEARANCE, buildThemeCss, swatchCss, type AppearanceSettings, type ThemePresetId } from "@/lib/theme-colors";
+import { THEME_PRESETS, DEFAULT_APPEARANCE, buildThemeCss, forcedThemeFor, swatchCss, type AppearanceSettings, type ThemePresetId } from "@/lib/theme-colors";
 
 const PREVIEW_ID = "org-theme-preview";
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -52,6 +53,17 @@ export function ThemeColorCard({ initial }: { initial: AppearanceSettings }) {
     applyPreview(dirty ? buildThemeCss(value) : null);
   }, [dirty, value]);
   useEffect(() => () => applyPreview(null), []);
+
+  // Pratinjau preset "selalu gelap" (Space): pasang class .dark sementara; selain itu kembali ke pilihan user.
+  // (forcedTheme next-themes baru berlaku setelah disimpan, saat layout dirender ulang.)
+  const { theme, systemTheme } = useTheme();
+  const userDark = (theme === "system" ? systemTheme : theme) === "dark";
+  useEffect(() => {
+    const html = document.documentElement;
+    const want = forcedThemeFor(dirty ? value : saved) === "dark" || userDark;
+    html.classList.toggle("dark", want);
+    html.style.colorScheme = want ? "dark" : "light";
+  }, [dirty, value, saved, userDark]);
 
   const pick = (preset: ThemePresetId) => setValue({ ...value, preset });
   const setCustom = (hex: string) => {
@@ -86,6 +98,10 @@ export function ThemeColorCard({ initial }: { initial: AppearanceSettings }) {
             );
           })}
         </div>
+
+        {forcedThemeFor(value) === "dark" && (
+          <p className="text-xs text-muted-foreground">Tema ini selalu tampil gelap untuk seluruh user; tombol terang/gelap disembunyikan.</p>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm">Warna kustom</span>

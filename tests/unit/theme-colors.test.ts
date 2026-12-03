@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appearanceSchema, buildThemeCss, hexToOklch, themeTokens, THEME_PRESETS } from "@/lib/theme-colors";
+import { appearanceSchema, buildThemeCss, forcedThemeFor, hexToOklch, swatchCss, themeTokens, THEME_PRESETS } from "@/lib/theme-colors";
 
 describe("Warna tema dinamis", () => {
   it("hex → OKLCH sesuai nilai referensi (#ff0000 ≈ oklch(0.628 0.258 29.2))", () => {
@@ -36,6 +36,48 @@ describe("Warna tema dinamis", () => {
       expect(css).toMatch(/^html:root\{.*\}html\.dark\{.*\}$/);
       expect(css).not.toContain("NaN");
     }
+  });
+
+  it("preset kayu: tekstur + permukaan 3D hanya untuk preset wood, swatch bertekstur", () => {
+    const wood = buildThemeCss({ preset: "wood", customColor: "#4f46e5" });
+    expect(wood).toContain("url(/textures/wood-oak.jpg)");
+    expect(wood).toContain('[data-slot="card"]');
+    expect(wood).toMatch(/html\.dark\{[^}]*--primary-foreground:oklch\(0\.2 /); // teks gelap di tombol oak terang (mode gelap)
+    expect(buildThemeCss({ preset: "indigo", customColor: "#4f46e5" })).not.toContain("wood");
+    expect(swatchCss({ preset: "wood", customColor: "#4f46e5" })).toContain("url(");
+  });
+
+  it("preset space: nebula + bintang, aksesibilitas gerak, swatch bertekstur", () => {
+    const space = buildThemeCss({ preset: "space", customColor: "#4f46e5" });
+    expect(space).toContain("url(/textures/space-nebula.jpg)");
+    expect(space).toContain("@keyframes space-twinkle");
+    expect(space).toContain("prefers-reduced-motion");
+    expect(space).not.toContain("wood-oak");
+    expect(buildThemeCss({ preset: "wood", customColor: "#4f46e5" })).not.toContain("space-nebula");
+    expect(swatchCss({ preset: "space", customColor: "#4f46e5" })).toContain("space-nebula");
+  });
+
+  it("preset neon: 2 mode (ilustrasi siang & malam), gaya terang ≠ gelap, kedip mati untuk kurangi gerakan", () => {
+    const neon = buildThemeCss({ preset: "neon", customColor: "#4f46e5" });
+    expect(neon).toContain("url(/textures/neon-day.svg)");
+    expect(neon).toContain("url(/textures/neon-night.svg)");
+    expect(neon).toContain('html:not(.dark) [data-slot="card"]'); // bayangan keras retro (terang)
+    expect(neon).toContain('html.dark [data-slot="card"]'); // tabung neon (gelap)
+    expect(neon).toContain("@keyframes neon-flicker");
+    expect(neon).toMatch(/prefers-reduced-motion[^}]*animation:none/);
+    expect(neon).not.toContain("neon-sunset");
+    expect(swatchCss({ preset: "neon", customColor: "#4f46e5" })).toContain("neon-night.svg");
+  });
+
+  it("preset space selalu gelap: forcedTheme dark & token terang = token gelap; preset lain bebas", () => {
+    expect(forcedThemeFor({ preset: "space" })).toBe("dark");
+    expect(forcedThemeFor({ preset: "neon" })).toBeUndefined(); // Neon punya 2 mode
+    expect(forcedThemeFor({ preset: "wood" })).toBeUndefined();
+    expect(forcedThemeFor({ preset: "custom" })).toBeUndefined();
+    expect(forcedThemeFor(null)).toBeUndefined();
+    const css = buildThemeCss({ preset: "space", customColor: "#4f46e5" });
+    const blocks = [...css.matchAll(/html:root{([^}]*)}html.dark{([^}]*)}/g)].at(-1)!;
+    expect(blocks[1]).toBe(blocks[2]);
   });
 
   it("menolak input berbahaya / tidak dikenal (tidak bisa menyisipkan CSS)", () => {

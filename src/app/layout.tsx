@@ -11,7 +11,9 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getAuth } from "@/server/auth/session";
-import { DEFAULT_APP_NAME, getBranding, getPublicBranding } from "@/server/services/branding.service";
+import { DEFAULT_APP_NAME, getBranding, getPublicBranding, getPublicOrgId } from "@/server/services/branding.service";
+import { getAppearance } from "@/server/services/settings.service";
+import { forcedThemeFor } from "@/lib/theme-colors";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-sans", subsets: ["latin"] });
@@ -55,11 +57,26 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+/**
+ * Tema yang dipaksa oleh Warna Tema organisasi (mis. preset Space = selalu gelap).
+ * Login: organisasi user; belum login: organisasi publik. GUARD: gagal baca DB → ikuti pilihan user.
+ */
+async function orgForcedTheme() {
+  try {
+    const ctx = await getAuth();
+    const orgId = ctx ? ctx.orgId : await getPublicOrgId();
+    return orgId ? forcedThemeFor(await getAppearance(orgId)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const forcedTheme = await orgForcedTheme();
   return (
     <html lang="id" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full">
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange forcedTheme={forcedTheme}>
           <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
         </ThemeProvider>
       </body>

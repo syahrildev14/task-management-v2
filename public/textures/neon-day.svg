@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice">
+  <!-- Ilustrasi ORISINAL tema "Neon" (Siang tropis) untuk aplikasi ini — dibuat dari bentuk dasar SVG.
+       Dipakai src/lib/theme-colors.ts (preset "neon"). Dihasilkan oleh skrip generator (palet day). -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5fd6e8"/><stop offset="0.3" stop-color="#9fe9ef"/><stop offset="0.52" stop-color="#d9f4ec"/><stop offset="0.72" stop-color="#ffd8c0"/><stop offset="0.88" stop-color="#ffb3a7"/><stop offset="1" stop-color="#ff8fb0"/></linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6a8"/><stop offset=".45" stop-color="#ffbe5c"/><stop offset="1" stop-color="#ff6f91"/></linearGradient>
+    <radialGradient id="halo" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/><stop offset=".6" stop-color="#ffffff" stop-opacity=".1"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#35c9cf"/><stop offset="1" stop-color="#0d7f8c"/></linearGradient>
+    <linearGradient id="gridFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".25" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff"/></linearGradient>
+    <mask id="sunStripes"><rect x="500" y="300" width="600" height="400" fill="#fff"/><g fill="#000"><rect x="500" y="560" width="600" height="6"/><rect x="500" y="584" width="600" height="9"/><rect x="500" y="608" width="600" height="12"/><rect x="500" y="630" width="600" height="16"/></g></mask>
+    <mask id="gridMask"><rect x="0" y="640" width="1600" height="260" fill="url(#gridFade)"/></mask>
+    <g id="palm" fill="#0c4d57">
+      <path d="M-9 0 C-24 130 -4 270 -34 430 L12 430 C30 270 12 130 9 0 Z"/>
+      <g id="frond-r">
+        <path d="M0 0 C55 -50 140 -46 205 22 C130 -8 62 -6 0 0 Z" transform="rotate(-38)"/>
+        <path d="M0 0 C55 -50 140 -46 205 22 C130 -8 62 -6 0 0 Z" transform="rotate(-8)"/>
+        <path d="M0 0 C55 -50 140 -46 190 30 C120 -2 62 -4 0 0 Z" transform="rotate(22)"/>
+        <path d="M0 0 C45 -40 110 -36 160 30 C100 0 50 -2 0 0 Z" transform="rotate(52)"/>
+      </g>
+      <use href="#frond-r" transform="scale(-1 1)"/>
+      <path d="M0 0 C-10 -60 10 -120 40 -160 C20 -110 12 -60 0 0 Z"/>
+      <circle cx="0" cy="4" r="12"/>
+    </g>
+  </defs>
+  <rect width="1600" height="640" fill="url(#sky)"/>
+  
+  <g fill="#ffffff" opacity=".75"><ellipse cx="260" cy="170" rx="120" ry="16"/><ellipse cx="320" cy="152" rx="70" ry="14"/><ellipse cx="1240" cy="120" rx="140" ry="15"/><ellipse cx="1180" cy="104" rx="60" ry="12"/><ellipse cx="900" cy="230" rx="90" ry="10"/></g><g fill="#ff8fb0" opacity=".35"><ellipse cx="560" cy="300" rx="150" ry="9"/><ellipse cx="1060" cy="330" rx="170" ry="8"/></g>
+  <circle cx="800" cy="560" r="430" fill="url(#halo)"/>
+  <circle cx="800" cy="545" r="235" fill="url(#sun)" mask="url(#sunStripes)"/>
+  <g fill="#2b8a96"><rect x="0" y="560" width="70" height="80"/><rect x="70" y="520" width="46" height="120"/><rect x="116" y="585" width="80" height="55"/><rect x="196" y="500" width="38" height="140"/><rect x="234" y="545" width="64" height="95"/><rect x="298" y="590" width="90" height="50"/><rect x="388" y="530" width="52" height="110"/><rect x="440" y="575" width="70" height="65"/><rect x="1080" y="570" width="66" height="70"/><rect x="1146" y="510" width="44" height="130"/><rect x="1190" y="555" width="78" height="85"/><rect x="1268" y="480" width="36" height="160"/><rect x="1304" y="540" width="70" height="100"/><rect x="1374" y="590" width="84" height="50"/><rect x="1458" y="525" width="50" height="115"/><rect x="1508" y="565" width="92" height="75"/><path d="M1282 480 L1286 450 L1290 480 Z"/><path d="M209 500 L215 470 L221 500 Z"/></g>
+  
+  <g opacity="0"><rect x="80" y="535" width="6" height="4" fill="#ffffff"/><rect x="96" y="555" width="6" height="4" fill="#ffffff"/><rect x="204" y="520" width="6" height="4" fill="#ffffff"/><rect x="250" y="565" width="6" height="4" fill="#ffffff"/><rect x="398" y="550" width="6" height="4" fill="#ffffff"/><rect x="1156" y="530" width="6" height="4" fill="#ffffff"/><rect x="1276" y="505" width="6" height="4" fill="#ffffff"/><rect x="1318" y="560" width="6" height="4" fill="#ffffff"/><rect x="1470" y="545" width="6" height="4" fill="#ffffff"/><rect x="214" y="545" width="6" height="4" fill="#ffe08a"/><rect x="270" y="590" width="6" height="4" fill="#ffe08a"/><rect x="420" y="575" width="6" height="4" fill="#ffe08a"/><rect x="1206" y="575" width="6" height="4" fill="#ffe08a"/><rect x="1288" y="535" width="6" height="4" fill="#ffe08a"/><rect x="1484" y="580" width="6" height="4" fill="#ffe08a"/><rect x="86" y="580" width="6" height="4" fill="#ffe08a"/><rect x="248" y="600" width="6" height="4" fill="#ffffff"/><rect x="1160" y="600" width="6" height="4" fill="#ffe08a"/><rect x="1330" y="600" width="6" height="4" fill="#ffffff"/><rect x="1520" y="600" width="6" height="4" fill="#ffe08a"/></g>
+  <rect y="640" width="1600" height="260" fill="url(#sea)"/>
+  <g mask="url(#gridMask)" stroke="#ffffff" stroke-width="1.6" opacity="0.6" fill="none">
+    <path d="M800 640 L-1600 900 M800 640 L-1000 900 M800 640 L-500 900 M800 640 L-100 900 M800 640 L250 900 M800 640 L560 900 M800 640 L800 900 M800 640 L1040 900 M800 640 L1350 900 M800 640 L1700 900 M800 640 L2100 900 M800 640 L2600 900 M800 640 L3200 900"/>
+    <path d="M0 652 H1600 M0 668 H1600 M0 692 H1600 M0 726 H1600 M0 772 H1600 M0 832 H1600"/>
+  </g>
+  <g fill="#ffffff" opacity=".6"><rect x="690" y="650" width="220" height="3" rx="1.5"/><rect x="720" y="664" width="160" height="3" rx="1.5"/><rect x="745" y="681" width="110" height="3" rx="1.5"/><rect x="770" y="702" width="60" height="3" rx="1.5"/></g>
+  <line x1="0" y1="640" x2="1600" y2="640" stroke="#ffffff" stroke-width="2" opacity=".9"/>
+  <use href="#palm" transform="translate(150 470)"/>
+  <use href="#palm" transform="translate(330 636) scale(.62)"/>
+  <use href="#palm" transform="translate(1460 430) scale(-1.12 1.12)"/>
+  <use href="#palm" transform="translate(1290 618) scale(-.66 .66)"/>
+</svg>
